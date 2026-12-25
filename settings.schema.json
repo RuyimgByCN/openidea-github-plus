@@ -6,7 +6,7 @@
     "enterpriseHost": {
       "type": "string",
       "title": "GitHub Enterprise Server URL",
-      "description": "Optional GitHub Enterprise Server URL, such as https://github.example.com. Leave empty for github.com.",
+      "description": "Optional HTTPS GitHub Enterprise Server URL, such as https://github.example.com. Plain HTTP is rejected for security. Leave empty for github.com.",
       "default": ""
     },
     "autoLintWorkflows": {

@@ -1,6 +1,6 @@
 id = "ruyimg.github-plus"
 name = "GitHub Plus"
-version = "0.1.2"
+version = "0.1.3"
 description = "Complements OpenIDEA's built-in GitHub integration with Issues workbench, Notifications inbox, Releases, Discussions, Security Alerts (Dependabot / Code Scanning / Secret Scanning), Actions Workflow Studio (workflow_dispatch, caches/variables/environments, YAML linter/completion/go-to-definition), CODEOWNERS & commit PR lookup, Accounts dashboard, and 9 AI Agent MCP tools."
 description-file = "DESCRIPTION.md"
 authors = ["RuyimgByCN"]
@@ -33,7 +33,6 @@ optional = [
   "net:*.blob.core.windows.net",
   "net:ask",
   "net:setting:enterpriseHost",
-  "net.http:setting:enterpriseHost",
   "process:gh",
   "process:git",
   "vcs.write",
@@ -49,11 +48,10 @@ optional = [
 "net:*.githubusercontent.com" = "Follows GitHub Actions job log redirects served from actions.githubusercontent.com."
 "net:*.blob.core.windows.net" = "Follows GitHub Actions job log redirects served from Azure Blob Storage."
 "net:ask" = "Connects to additional GitHub Enterprise Server hosts added via Manage Accounts (asks once per host)."
-"net:setting:enterpriseHost" = "Connects to the GitHub Enterprise Server host configured in Settings."
-"net.http:setting:enterpriseHost" = "Connects to the configured GitHub Enterprise Server when its URL uses plain HTTP."
-"secrets" = "Stores GitHub personal access tokens in the OS keychain and injects them into Authorization headers. The plugin never reads tokens back."
+"net:setting:enterpriseHost" = "Connects over HTTPS to the GitHub Enterprise Server host configured in Settings."
+"secrets" = "Stores GitHub personal access tokens in the OS keychain and injects them into HTTPS Authorization headers. The plugin never reads tokens back."
 "storage" = "Persists non-secret account metadata, remote choices, and view filter preferences."
-"process:gh" = "Optional one-click token import via `gh auth token --hostname <host>` only when you run Import Token from gh CLI."
+"process:gh" = "Optional one-click token import via `gh auth token --hostname <host>` (strictly for the default HTTPS origin `https://<host>`) only when you run Import Token from gh CLI."
 "process:git" = "Runs `git checkout -b <branch>` with validated branch names when you click Create Branch from Issue."
 "vcs.write" = "Appends selected GitHub issue references (`Closes #N` / `Fixes #N` / `Refs #N`) to the pending commit message."
 "clipboard" = "Copies GitHub URLs for issues, notifications, releases, and workflow runs."

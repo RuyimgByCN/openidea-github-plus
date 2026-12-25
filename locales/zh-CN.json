@@ -22,7 +22,7 @@
   "GitHub instance tokens": "GitHub 多实例令牌",
   "Per-host GitHub.com and GitHub Enterprise Server tokens managed by GitHub Plus: Manage Accounts.": "由「GitHub Plus: 管理账号」维护的 github.com 与企业私服令牌。",
   "GitHub Enterprise Server URL": "GitHub Enterprise Server 地址",
-  "Optional GitHub Enterprise Server URL, such as https://github.example.com. Leave empty for github.com.": "可选的企业版 GitHub 地址（例如 https://github.example.com），留空则使用 github.com。",
+  "Optional HTTPS GitHub Enterprise Server URL, such as https://github.example.com. Plain HTTP is rejected for security. Leave empty for github.com.": "可选的企业版 GitHub HTTPS 地址（例如 https://github.example.com，出于安全原因拒绝明文 HTTP），留空则使用 github.com。",
   "Auto-lint .github/workflows/*.yml on open and save": "打开或保存时自动校验 .github/workflows/*.yml",
   "Runs static structural and security diagnostics (including script-injection checks and outdated action warnings) whenever a workflow YAML file is opened or saved.": "打开或保存工作流 YAML 时自动执行结构校验与安全检测（含脚本注入风险与过时 Action 提示）。",
   "Notifications background poll interval (minutes)": "通知后台轮询间隔（分钟）",

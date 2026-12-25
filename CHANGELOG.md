@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- **Preserve credential origin during `gh` CLI import**: Restricted **Import Token from `gh` CLI** (`import_token_from_gh_cli`) to the exact default HTTPS origin (`https://<host>`, port 443) represented by `gh auth token --hostname <host>`. Non-default ports (e.g. `https://ghe.example.com:8443`) are rejected before invoking `gh` and require a separately supplied Personal Access Token.
+- **Require HTTPS for all PAT-authenticated requests**: Rejected plain HTTP origins in account setup, `enterpriseHost` parsing, Test Connection, REST (`api::send`), GraphQL (`api::send_graphql`), and legacy stored account resolution; removed the `net.http:setting:enterpriseHost` capability from `plugin.toml`; scoped `graphql_endpoint` strictly to `https://github.com`.
+
 ## 0.1.2
 
 - **UTF-8 / UTF-16 editor safety**: Convert OpenIDEA UTF-16 `Position.character` columns safely to UTF-8 byte indices (and back) across workflow completion, hover, Go-to-Definition, diagnostics, and `#N` reference decorations, eliminating potential panics and column misalignment on lines with Chinese characters or emoji.

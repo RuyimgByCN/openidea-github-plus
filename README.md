@@ -58,8 +58,8 @@ OpenIDEA already provides native GitHub Pull Request review, cloning, gist creat
 - `net:*.githubusercontent.com`: Follows GitHub Actions job log download redirects served from `actions.githubusercontent.com`.
 - `net:*.blob.core.windows.net`: Follows GitHub Actions job log download redirects served from Azure Blob Storage.
 - `net:ask`: Connects to additional GitHub Enterprise Server hosts added via **Accounts & Servers Dashboard** / **Manage Accounts** (OpenIDEA prompts once per host).
-- `net:setting:enterpriseHost` / `net.http:setting:enterpriseHost`: Connects to the GitHub Enterprise Server URL configured in **Settings › Plugins › GitHub Plus**.
-- `process:gh`: Runs `gh auth token --hostname <host>` only when you explicitly invoke **Import Token from gh CLI**; the token is saved straight into OpenIDEA's OS keychain. Everything works without `gh` if declined.
+- `net:setting:enterpriseHost`: Connects over HTTPS to the GitHub Enterprise Server URL configured in **Settings › Plugins › GitHub Plus** (plain HTTP is rejected for credentialed requests).
+- `process:gh`: Runs `gh auth token --hostname <host>` only when you explicitly invoke **Import Token from gh CLI** for the default HTTPS origin (`https://<host>` without custom ports); the token is saved straight into OpenIDEA's OS keychain. Everything works without `gh` if declined.
 - `process:git`: Runs `git checkout -b <branch>` (with validated branch names) only when you invoke **Create Branch from Issue**.
 - `vcs.write`: Appends selected issue references (`Closes #N`, `Fixes #N`, `Refs #N`) to the pending commit message.
 - `clipboard`: Copies links for issues, notifications, releases, discussions, and workflow runs.

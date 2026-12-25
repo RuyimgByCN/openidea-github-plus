@@ -48,6 +48,7 @@ pub fn normalize_origin(raw: &str) -> Option<(String, String, String)> {
     }
     if rest.is_empty()
         || rest.contains('/')
+        || rest.contains('\\')
         || rest.contains('@')
         || rest.contains('?')
         || rest.contains('#')
@@ -57,7 +58,10 @@ pub fn normalize_origin(raw: &str) -> Option<(String, String, String)> {
     }
     let (host_raw, port_opt) = if let Some(idx) = rest.rfind(':') {
         let port_str = &rest[idx + 1..];
-        if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+        if port_str.is_empty()
+            || port_str.starts_with('0')
+            || !port_str.bytes().all(|b| b.is_ascii_digit())
+        {
             return None;
         }
         let port: u16 = port_str.parse().ok()?;
@@ -89,6 +93,27 @@ pub fn normalize_origin(raw: &str) -> Option<(String, String, String)> {
         _ => format!("{scheme_lower}://{host}"),
     };
     Some((scheme_lower, host, canonical))
+}
+
+/// Returns true if `raw` is a valid canonicalizable `https://` origin.
+pub fn is_https_origin(raw: &str) -> bool {
+    normalize_origin(raw).is_some_and(|(scheme, _, _)| scheme == "https")
+}
+
+/// Normalizes a required HTTPS origin into `(lowercase_host, canonical_https_origin)`.
+/// Rejects plain HTTP origins with an actionable message prompting the user to configure HTTPS.
+pub fn normalize_https_origin(raw: &str) -> Result<(String, String), String> {
+    match normalize_origin(raw) {
+        Some((scheme, host, canonical)) if scheme == "https" => Ok((host, canonical)),
+        Some((scheme, _, _)) if scheme == "http" => Err(
+            "Plain HTTP GitHub Enterprise URLs are not supported because personal access tokens require HTTPS. Configure the https:// endpoint instead (e.g. https://github.example.com)."
+                .to_owned(),
+        ),
+        _ => Err(
+            "GitHub Enterprise URL must be an https:// origin without a path or credentials (e.g. https://github.example.com)."
+                .to_owned(),
+        ),
+    }
 }
 
 /// Returns true if two origin URLs match in scheme, host, and effective port.
@@ -187,10 +212,7 @@ pub fn server_from_setting(raw: Option<&str>) -> Result<RemoteRepo, String> {
             api_base: "https://api.github.com".into(),
         });
     }
-    let (_, host, web) = normalize_origin(raw).ok_or_else(|| {
-        "GitHub Enterprise URL must be an https:// or http:// origin without a path or credentials"
-            .to_owned()
-    })?;
+    let (host, web) = normalize_https_origin(raw)?;
     let api_base = api_base_for_origin(&web, &host);
     Ok(RemoteRepo {
         host,
@@ -365,6 +387,20 @@ mod tests {
         assert!(!same_origin("https://ghe.local:8443", "https://ghe.local"));
         assert!(normalize_origin("https://--evil.example.com").is_none());
         assert!(normalize_origin("https://bad-.example.com").is_none());
+        assert!(normalize_origin("https://ghe.local\\@evil.com").is_none());
+        assert!(normalize_origin("https://ghe.local:0443").is_none());
+        assert!(is_https_origin("https://github.com"));
+        assert!(!is_https_origin("http://github.com"));
+        assert!(server_from_setting(Some("http://ghe.local")).is_err());
+        assert!(server_from_setting(Some("http://ghe.local:8080")).is_err());
+        assert_eq!(
+            server_from_setting(Some("https://ghe.local:443/")).unwrap().web,
+            "https://ghe.local"
+        );
+        assert_eq!(
+            server_from_setting(Some("https://ghe.local:8443")).unwrap().web,
+            "https://ghe.local:8443"
+        );
 
         assert!(safe_ref("issue-42-fix-timeout"));
         assert!(!safe_ref("-bad") && !safe_ref("a..b") && !safe_ref("a b") && !safe_ref("x.lock"));

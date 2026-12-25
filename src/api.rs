@@ -331,14 +331,25 @@ fn send(
     require_auth: bool,
     accept: &str,
 ) -> HttpResult {
-    let auth_header = server.auth_header_value();
+    let url = format!("{}{}", server.remote.api_base.trim_end_matches('/'), path);
+    let is_https = git::is_https_origin(&server.remote.web) && url.starts_with("https://");
+    if !is_https && (require_auth || matches!(server.auth, crate::accounts::ServerAuth::Bound(_))) {
+        return Err(format!(
+            "Refusing to send a GitHub personal access token over plain HTTP ({}). Configure the HTTPS endpoint (https://...) instead.",
+            server.remote.web
+        ));
+    }
+    let auth_header = if is_https {
+        server.auth_header_value()
+    } else {
+        None
+    };
     if require_auth && auth_header.is_none() {
         return Err(format!(
             "No GitHub access token configured for {}. Run \"GitHub Plus: Manage Accounts\" or \"GitHub Plus: Import Token from gh CLI\".",
             server.remote.host
         ));
     }
-    let url = format!("{}{}", server.remote.api_base.trim_end_matches('/'), path);
     let mut headers = vec![
         ("Accept".into(), accept.into()),
         ("X-GitHub-Api-Version".into(), API_VERSION.into()),
@@ -452,7 +463,9 @@ fn send_empty(server: &ResolvedServer, method: &str, path: &str) -> Result<(), S
 }
 
 fn graphql_endpoint(server: &ResolvedServer) -> String {
-    if server.remote.host.eq_ignore_ascii_case("github.com") {
+    if server.remote.host.eq_ignore_ascii_case("github.com")
+        && server.remote.web.eq_ignore_ascii_case("https://github.com")
+    {
         "https://api.github.com/graphql".into()
     } else {
         format!("{}/api/graphql", server.remote.web.trim_end_matches('/'))
@@ -460,6 +473,13 @@ fn graphql_endpoint(server: &ResolvedServer) -> String {
 }
 
 fn send_graphql(server: &ResolvedServer, query: &str, variables: Value) -> Result<Value, String> {
+    let url = graphql_endpoint(server);
+    if !git::is_https_origin(&server.remote.web) || !url.starts_with("https://") {
+        return Err(format!(
+            "Refusing to send a GitHub personal access token over plain HTTP ({}). Configure the HTTPS endpoint (https://...) instead.",
+            server.remote.web
+        ));
+    }
     let auth_header = server.auth_header_value().ok_or_else(|| {
         format!(
             "GitHub GraphQL API (Discussions) requires an access token for {}. Run \"GitHub Plus: Manage Accounts\".",
@@ -469,7 +489,7 @@ fn send_graphql(server: &ResolvedServer, query: &str, variables: Value) -> Resul
     let payload = json!({ "query": query, "variables": variables });
     let req = HttpRequest {
         method: "POST".into(),
-        url: graphql_endpoint(server),
+        url,
         headers: vec![
             ("Accept".into(), "application/vnd.github+json".into()),
             ("Content-Type".into(), "application/json".into()),
@@ -1945,5 +1965,43 @@ mod tests {
         assert_eq!(format_bytes(512), "512 B");
         assert_eq!(format_bytes(2048), "2.0 KiB");
         assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MiB");
+    }
+
+    #[test]
+    fn refuses_pat_over_plain_http_and_scopes_graphql_origin() {
+        let host = openidea_plugin::mock::MockHost::install().with_capabilities(&[
+            "secrets",
+            "storage",
+            "net:ghe.local",
+        ]);
+        host.set_secret("accounts/ghe-local", "ghp_secret");
+        host.on_fetch(|req| panic!("must not issue HTTP request to {}", req.url));
+
+        let http_remote = git::parse_remote("http://ghe.local/org/repo.git").unwrap();
+        let http_server = ResolvedServer {
+            remote: http_remote,
+            auth: crate::accounts::ServerAuth::Bound(crate::accounts::TokenBinding {
+                origin: "http://ghe.local".into(),
+                secret_name: "accounts/ghe-local".into(),
+                placeholder: "{{secret:accounts/ghe-local}}".into(),
+            }),
+            label: "http-ghe".into(),
+        };
+
+        let rest_err = current_user(&http_server).unwrap_err();
+        assert!(rest_err.contains("HTTPS"));
+        let gql_err = list_discussions(&http_server, 5).unwrap_err();
+        assert!(gql_err.contains("HTTPS"));
+        assert_eq!(host.requests().len(), 0);
+
+        let alt_port_github = ResolvedServer {
+            remote: git::parse_remote("https://github.com:8443/org/repo.git").unwrap(),
+            auth: crate::accounts::ServerAuth::Missing,
+            label: "alt".into(),
+        };
+        assert_eq!(
+            graphql_endpoint(&alt_port_github),
+            "https://github.com:8443/api/graphql"
+        );
     }
 }

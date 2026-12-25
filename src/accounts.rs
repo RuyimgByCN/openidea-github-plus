@@ -65,7 +65,10 @@ impl ResolvedServer {
     pub fn has_auth(&self) -> bool {
         match &self.auth {
             ServerAuth::Bound(b) => {
-                git::same_origin(&b.origin, &self.remote.web) && host::secret_is_set(&b.secret_name)
+                git::is_https_origin(&self.remote.web)
+                    && git::is_https_origin(&b.origin)
+                    && git::same_origin(&b.origin, &self.remote.web)
+                    && host::secret_is_set(&b.secret_name)
             }
             ServerAuth::Missing => false,
         }
@@ -74,7 +77,9 @@ impl ResolvedServer {
     pub fn auth_header_value(&self) -> Option<String> {
         match &self.auth {
             ServerAuth::Bound(b)
-                if git::same_origin(&b.origin, &self.remote.web)
+                if git::is_https_origin(&self.remote.web)
+                    && git::is_https_origin(&b.origin)
+                    && git::same_origin(&b.origin, &self.remote.web)
                     && host::secret_is_set(&b.secret_name) =>
             {
                 Some(format!("Bearer {}", b.placeholder))
@@ -187,20 +192,22 @@ pub fn bind_default_token_origin(origin: &str) -> Result<String, String> {
 }
 
 fn default_token_binding_for(origin: &str) -> ServerAuth {
-    let Some((_, _, canonical)) = git::normalize_origin(origin) else {
+    let Ok((_, canonical)) = git::normalize_https_origin(origin) else {
         return ServerAuth::Missing;
     };
     if !host::secret_is_set("token") {
         return ServerAuth::Missing;
     }
-    // If an explicit origin was recorded for the default `token`, enforce it strictly.
+    // If an explicit HTTPS origin was recorded for the default `token`, enforce it strictly.
     // Otherwise, default `token` from Settings is scoped strictly to `https://github.com`
     // (never sent to plain HTTP or enterprise hosts without explicit binding).
-    let bound = host::storage::get(LEGACY_TOKEN_ORIGIN_KEY)
-        .ok()
-        .flatten()
-        .filter(|v| git::normalize_origin(v).is_some())
-        .unwrap_or_else(|| "https://github.com".into());
+    let bound = match host::storage::get(LEGACY_TOKEN_ORIGIN_KEY).ok().flatten() {
+        Some(v) => match git::normalize_https_origin(&v) {
+            Ok((_, c)) => c,
+            Err(_) => return ServerAuth::Missing,
+        },
+        None => "https://github.com".into(),
+    };
     if git::same_origin(&bound, &canonical) {
         ServerAuth::Bound(TokenBinding {
             origin: canonical,
@@ -212,14 +219,20 @@ fn default_token_binding_for(origin: &str) -> ServerAuth {
     }
 }
 
-/// Resolves authentication for a `RemoteRepo` using origin-bound keychain accounts first,
-/// then the Settings default `token` (only for its bound origin).
+/// Resolves authentication for a `RemoteRepo` using origin-bound HTTPS keychain accounts first,
+/// then the Settings default `token` (only for its bound HTTPS origin).
 pub fn resolve_auth(remote: RemoteRepo) -> ResolvedServer {
+    if !git::is_https_origin(&remote.web) {
+        return ResolvedServer {
+            label: remote.host.clone(),
+            auth: ServerAuth::Missing,
+            remote,
+        };
+    }
     let accounts = load_accounts();
-    if let Some(acct) = accounts
-        .iter()
-        .find(|a| git::same_origin(&a.web, &remote.web) && a.has_token())
-    {
+    if let Some(acct) = accounts.iter().find(|a| {
+        git::is_https_origin(&a.web) && git::same_origin(&a.web, &remote.web) && a.has_token()
+    }) {
         return ResolvedServer {
             label: acct.label.clone(),
             auth: ServerAuth::Bound(TokenBinding {
@@ -318,9 +331,18 @@ pub fn resolve_default_server() -> ResolvedServer {
 }
 
 /// Optional one-click import from the locally installed `gh` CLI (`gh auth token --hostname <host>`).
-/// Requires optional `process:gh`. The token is stored straight into the OS keychain and never logged.
+/// Requires optional `process:gh`. Because `gh` CLI identifies accounts strictly by hostname for
+/// the default HTTPS origin (`https://<host>`, port 443), custom ports and plain HTTP origins are
+/// rejected so CLI credentials are never rebound to a different service.
 pub fn import_token_from_gh_cli(origin: &str) -> Result<Account, String> {
     let srv = git::server_from_setting(Some(origin))?;
+    let gh_origin = format!("https://{}", srv.host);
+    if srv.web != gh_origin {
+        return Err(format!(
+            "gh CLI credentials represent only the default HTTPS origin ({gh_origin}) without custom ports and cannot be imported for {}. Add a separately supplied Personal Access Token manually for custom-port endpoints.",
+            srv.web
+        ));
+    }
     let args = vec![
         "auth".into(),
         "token".into(),
@@ -340,7 +362,7 @@ pub fn import_token_from_gh_cli(origin: &str) -> Result<Account, String> {
     if token.is_empty() {
         return Err(format!("gh returned an empty token for {}", srv.host));
     }
-    upsert_account(&srv.web, Some(&format!("{} (gh)", srv.host)), token)
+    upsert_account(&gh_origin, Some(&format!("{} (gh)", srv.host)), token)
 }
 
 #[cfg(test)]
@@ -388,5 +410,95 @@ mod tests {
         // Plain HTTP github.com must NEVER receive the https://github.com token.
         let plain_http = git::parse_remote("http://github.com/acme/demo.git").unwrap();
         assert_eq!(resolve_auth(plain_http).auth_header_value(), None);
+    }
+
+    #[test]
+    fn gh_cli_import_preserves_exact_default_https_origin() {
+        let host = MockHost::install().with_capabilities(&["secrets", "storage", "process:gh"]);
+        host.declare_secret("accounts/ghe-example-com");
+        let gh_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let calls_ref = gh_calls.clone();
+        host.on_process("gh", move |args, _| {
+            calls_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(args, &["auth", "token", "--hostname", "ghe.example.com"]);
+            Ok(openidea_plugin::ProcessOutput {
+                status: Some(0),
+                stdout: "ghp_enterprise_default_443\n".into(),
+                stderr: String::new(),
+            })
+        });
+
+        // Custom ports and plain HTTP must be rejected BEFORE invoking `gh`.
+        for bad in [
+            "https://ghe.example.com:8443",
+            "https://github.com:8443",
+            "http://ghe.example.com",
+            "http://ghe.example.com:8080",
+        ] {
+            let err = import_token_from_gh_cli(bad).unwrap_err();
+            assert!(
+                !err.is_empty(),
+                "expected rejection for gh CLI import on {bad}"
+            );
+        }
+        assert_eq!(
+            gh_calls.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "gh CLI must not be invoked for non-default ports or plain HTTP"
+        );
+
+        // Default HTTPS origin (explicit :443 canonicalizes to default) succeeds and binds strictly.
+        let acct = import_token_from_gh_cli("https://ghe.example.com:443").unwrap();
+        assert_eq!(acct.web, "https://ghe.example.com");
+        assert_eq!(gh_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        let default_repo = git::parse_remote("https://ghe.example.com/acme/app.git").unwrap();
+        assert_eq!(
+            resolve_auth(default_repo).auth_header_value().as_deref(),
+            Some("Bearer {{secret:accounts/ghe-example-com}}")
+        );
+
+        let alt_port_repo = git::parse_remote("https://ghe.example.com:8443/acme/app.git").unwrap();
+        assert_eq!(
+            resolve_auth(alt_port_repo).auth_header_value(),
+            None,
+            "token imported from gh CLI for default port must not authorize custom port 8443"
+        );
+    }
+
+    #[test]
+    fn rejects_plain_http_setup_and_ignores_legacy_http_accounts() {
+        let host = MockHost::install().with_capabilities(&["secrets", "storage"]);
+        host.declare_secret("accounts/ghe-local");
+        let err = upsert_account("http://ghe.local:8080", Some("Insecure"), "ghp_secret").unwrap_err();
+        assert!(err.contains("HTTPS"));
+
+        // Even if a legacy plain-HTTP account exists in storage from an older release,
+        // resolve_auth and auth_header_value must never emit a credential over HTTP.
+        host.set_secret("accounts/ghe-local", "ghp_legacy_http");
+        save_accounts(&[Account {
+            id: "ghe-local".into(),
+            label: "Legacy HTTP".into(),
+            host: "ghe.local".into(),
+            web: "http://ghe.local".into(),
+        }])
+        .unwrap();
+        let http_remote = git::parse_remote("http://ghe.local/org/repo.git").unwrap();
+        let resolved = resolve_auth(http_remote.clone());
+        assert!(!resolved.has_auth());
+        assert_eq!(resolved.auth_header_value(), None);
+
+        // Even a manually forged Bound auth on an HTTP remote refuses to emit a header.
+        let forged = ResolvedServer {
+            remote: http_remote,
+            auth: ServerAuth::Bound(TokenBinding {
+                origin: "http://ghe.local".into(),
+                secret_name: "accounts/ghe-local".into(),
+                placeholder: "{{secret:accounts/ghe-local}}".into(),
+            }),
+            label: "forged".into(),
+        };
+        assert!(!forged.has_auth());
+        assert_eq!(forged.auth_header_value(), None);
     }
 }

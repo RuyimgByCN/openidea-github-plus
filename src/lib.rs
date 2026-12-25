@@ -4071,4 +4071,45 @@ mod tests {
         let diags = workflow_intel::lint_workflow(ci_yaml);
         assert!(diags.is_empty(), "expected 0 lint diagnostics on own ci.yml, got: {diags:?}");
     }
+
+    #[test]
+    fn manifest_and_accounts_dashboard_enforce_https_and_exact_gh_origin() {
+        let manifest = include_str!("../plugin.toml");
+        assert!(
+            !manifest.contains("\"net.http:"),
+            "plugin manifest must not declare plain HTTP capabilities"
+        );
+
+        let host = MockHost::install().with_capabilities(&[
+            "secrets",
+            "storage",
+            "process:gh",
+            "net:ghe.example.com",
+        ]);
+        host.on_fetch(|req| panic!("unexpected outbound fetch to {}", req.url));
+        host.on_process("gh", |_, _| panic!("gh CLI must not run for non-default port or HTTP"));
+
+        let mut plugin = GithubPlus::default();
+        let inv = host.invocation();
+
+        // Accounts dashboard rejects plain HTTP save, plain HTTP test-origin, and custom-port gh import.
+        for payload in [
+            r#"{"op":"save","origin":"http://ghe.example.com","label":"Insecure","token":"ghp_123"}"#,
+            r#"{"op":"test-origin","origin":"http://ghe.example.com"}"#,
+            r#"{"op":"import-gh","origin":"https://ghe.example.com:8443"}"#,
+            r#"{"op":"import-gh","origin":"http://ghe.example.com"}"#,
+        ] {
+            plugin
+                .handle_accounts_message("accounts", payload, &inv)
+                .unwrap();
+        }
+        assert_eq!(host.requests().len(), 0);
+        let msgs = host.tab_messages();
+        assert_eq!(msgs.len(), 4);
+        assert!(msgs.iter().all(|m| m.2.contains("\"op\":\"error\"")));
+        assert!(msgs[0].2.contains("HTTPS"));
+        assert!(msgs[1].2.contains("HTTPS"));
+        assert!(msgs[2].2.contains("default HTTPS origin"));
+        assert!(msgs[3].2.contains("HTTPS"));
+    }
 }
