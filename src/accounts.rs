@@ -187,7 +187,7 @@ pub fn bind_default_token_origin(origin: &str) -> Result<String, String> {
 }
 
 fn default_token_binding_for(origin: &str) -> ServerAuth {
-    let Some((_, host, canonical)) = git::normalize_origin(origin) else {
+    let Some((_, _, canonical)) = git::normalize_origin(origin) else {
         return ServerAuth::Missing;
     };
     if !host::secret_is_set("token") {
@@ -195,13 +195,13 @@ fn default_token_binding_for(origin: &str) -> ServerAuth {
     }
     // If an explicit origin was recorded for the default `token`, enforce it strictly.
     // Otherwise, default `token` from Settings is scoped strictly to `https://github.com`
-    // (never sent to arbitrary enterprise hosts without explicit binding).
+    // (never sent to plain HTTP or enterprise hosts without explicit binding).
     let bound = host::storage::get(LEGACY_TOKEN_ORIGIN_KEY)
         .ok()
         .flatten()
         .filter(|v| git::normalize_origin(v).is_some())
         .unwrap_or_else(|| "https://github.com".into());
-    if git::same_origin(&bound, &canonical) || (host == "github.com" && git::same_origin(&bound, "https://github.com")) {
+    if git::same_origin(&bound, &canonical) {
         ServerAuth::Bound(TokenBinding {
             origin: canonical,
             secret_name: "token".into(),
@@ -384,5 +384,9 @@ mod tests {
 
         let ghe = git::parse_remote("https://ghe.example.com/acme/demo.git").unwrap();
         assert_eq!(resolve_auth(ghe).auth_header_value(), None);
+
+        // Plain HTTP github.com must NEVER receive the https://github.com token.
+        let plain_http = git::parse_remote("http://github.com/acme/demo.git").unwrap();
+        assert_eq!(resolve_auth(plain_http).auth_header_value(), None);
     }
 }

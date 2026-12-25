@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- **Security hardening**: Reject RFC 1123-invalid host labels starting/ending with `-` (preventing flag injection into `gh --hostname`), require strict canonical origin match (`https://github.com` only) for the default Settings token, and only map `https://github.com` to `https://api.github.com`.
+- **Context menu & selection fixes**: Honor right-clicked `viewItem.context` item keys (`arg`) across Issues, Notifications, Releases, Workflows, Runs, and Caches; track the most recently selected item across views so **Open in Browser** / **Copy Link** always target the active item; scope Releases & Workflows context menus with `viewItemKind` `when` clauses.
+- **UX & resilience**: Surface API error banners for reaction/label/assignee/edit actions in the Detail tab; open Discussion notifications directly inside the Discussion Detail tab; cap per-branch protection detail requests to avoid timeouts on repos with many protected branches; stop matching URL fragments (`https://.../#123`) as `#N` issue decorations.
+
 ## 0.1.0
 
 - Initial release of **GitHub Plus** (`ruyimg.github-plus`) for OpenIDEA (Plugin API 1.26).

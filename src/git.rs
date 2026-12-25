@@ -30,7 +30,7 @@ impl RemoteRepo {
 
 /// Computes the GitHub REST API base URL from a canonical web origin and lowercase host.
 pub fn api_base_for_origin(web: &str, host: &str) -> String {
-    if host.eq_ignore_ascii_case("github.com") {
+    if host.eq_ignore_ascii_case("github.com") && web.eq_ignore_ascii_case("https://github.com") {
         "https://api.github.com".into()
     } else {
         format!("{}/api/v3", web.trim_end_matches('/'))
@@ -74,6 +74,8 @@ pub fn normalize_origin(raw: &str) -> Option<(String, String, String)> {
         || !host.split('.').all(|label| {
             !label.is_empty()
                 && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
                 && label
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-')
@@ -361,6 +363,8 @@ mod tests {
         assert!(same_origin("http://ghe.local:80", "http://ghe.local"));
         assert!(!same_origin("http://github.com", "https://github.com"));
         assert!(!same_origin("https://ghe.local:8443", "https://ghe.local"));
+        assert!(normalize_origin("https://--evil.example.com").is_none());
+        assert!(normalize_origin("https://bad-.example.com").is_none());
 
         assert!(safe_ref("issue-42-fix-timeout"));
         assert!(!safe_ref("-bad") && !safe_ref("a..b") && !safe_ref("a b") && !safe_ref("x.lock"));

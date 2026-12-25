@@ -12,7 +12,7 @@ use crate::accounts::ResolvedServer;
 use crate::git;
 
 const API_VERSION: &str = "2022-11-28";
-const USER_AGENT: &str = "openidea-github-plus/0.1.0";
+const USER_AGENT: &str = concat!("openidea-github-plus/", env!("CARGO_PKG_VERSION"));
 
 // ─── Data Models ─────────────────────────────────────────────────────────────
 
@@ -321,6 +321,8 @@ fn repo_prefix(server: &ResolvedServer) -> Result<String, String> {
     ))
 }
 
+type HttpResult = Result<(u16, Vec<(String, String)>, String), String>;
+
 fn send(
     server: &ResolvedServer,
     method: &str,
@@ -328,7 +330,7 @@ fn send(
     body: Option<String>,
     require_auth: bool,
     accept: &str,
-) -> Result<(u16, Vec<(String, String)>, String), String> {
+) -> HttpResult {
     let auth_header = server.auth_header_value();
     if require_auth && auth_header.is_none() {
         return Err(format!(
@@ -1389,13 +1391,18 @@ pub fn list_protected_branches(
         .filter(|n| !n.is_empty())
         .collect();
     let mut out = Vec::with_capacity(names.len());
-    for name in names {
-        let prot = get_json(
-            server,
-            &format!("{p}/branches/{}/protection", git::encode_component(&name)),
-            true,
-        )
-        .ok();
+    // Cap detailed protection fetches to avoid hitting plugin call timeouts on repos with many protected branches.
+    for (idx, name) in names.into_iter().enumerate() {
+        let prot = if idx < 10 {
+            get_json(
+                server,
+                &format!("{p}/branches/{}/protection", git::encode_component(&name)),
+                true,
+            )
+            .ok()
+        } else {
+            None
+        };
         out.push(parse_protected_branch(&name, prot.as_ref()));
     }
     Ok(out)

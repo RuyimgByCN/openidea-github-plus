@@ -1023,7 +1023,7 @@ pub fn find_issue_refs(text: &str, limit: usize) -> Vec<(u64, Range)> {
                 let prev_ok = i == 0
                     || matches!(
                         bytes[i - 1],
-                        b' ' | b'\t' | b'(' | b'[' | b'{' | b':' | b',' | b';' | b'/'
+                        b' ' | b'\t' | b'(' | b'[' | b'{' | b':' | b',' | b';'
                     );
                 if prev_ok {
                     let start_digits = i + 1;
@@ -1421,10 +1421,10 @@ jobs:
 
     #[test]
     fn finds_issue_refs_without_matching_hex_colors() {
-        let text = "// Fix #42 and (#108)\ncolor: #123456; short: #fff; url: https://x/#99";
+        let text = "// Fix #42 and (#108)\ncolor: #123456; short: #fff; url: https://example.com/#99";
         let refs = find_issue_refs(text, 20);
         let nums: Vec<u64> = refs.into_iter().map(|(n, _)| n).collect();
-        assert_eq!(nums, vec![42, 108, 99]);
+        assert_eq!(nums, vec![42, 108]);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 id = "ruyimg.github-plus"
 name = "GitHub Plus"
-version = "0.1.0"
+version = "0.1.1"
 description = "Complements OpenIDEA's built-in GitHub integration with Issues workbench, Notifications inbox, Releases, Discussions, Security Alerts (Dependabot / Code Scanning / Secret Scanning), Actions Workflow Studio (workflow_dispatch, caches/variables/environments, YAML linter/completion/go-to-definition), CODEOWNERS & commit PR lookup, Accounts dashboard, and 9 AI Agent MCP tools."
 description-file = "DESCRIPTION.md"
 authors = ["RuyimgByCN"]
@@ -603,16 +603,19 @@ command = "copy-item-link"
 menu = "viewItem.context"
 view = "releases"
 command = "open-release-detail"
+when = "viewItemKind == 'release'"
 
 [[contributes.menus]]
 menu = "viewItem.context"
 view = "releases"
 command = "publish-release"
+when = "viewItemKind == 'release'"
 
 [[contributes.menus]]
 menu = "viewItem.context"
 view = "releases"
 command = "delete-release"
+when = "viewItemKind == 'release'"
 
 [[contributes.menus]]
 menu = "viewItem.context"
@@ -628,26 +631,31 @@ command = "copy-item-link"
 menu = "viewItem.context"
 view = "workflows"
 command = "dispatch-workflow"
+when = "viewItemKind == 'wf'"
 
 [[contributes.menus]]
 menu = "viewItem.context"
 view = "workflows"
 command = "cancel-workflow-run"
+when = "viewItemKind == 'run'"
 
 [[contributes.menus]]
 menu = "viewItem.context"
 view = "workflows"
 command = "rerun-failed-jobs"
+when = "viewItemKind == 'run'"
 
 [[contributes.menus]]
 menu = "viewItem.context"
 view = "workflows"
 command = "toggle-workflow-enabled"
+when = "viewItemKind == 'wf'"
 
 [[contributes.menus]]
 menu = "viewItem.context"
 view = "workflows"
 command = "delete-actions-cache"
+when = "viewItemKind == 'cache'"
 
 [[contributes.menus]]
 menu = "viewItem.context"

@@ -105,6 +105,7 @@ pub struct GithubPlus {
     selected_workflow: Option<u64>,
     selected_run: Option<u64>,
     selected_cache: Option<u64>,
+    last_selected: Option<(String, String)>,
     view_links: HashMap<String, HashMap<String, String>>,
     detail_tabs: HashMap<String, DetailTarget>,
     job_log_urls: HashMap<String, String>,
@@ -143,6 +144,7 @@ impl Default for GithubPlus {
             selected_workflow: None,
             selected_run: None,
             selected_cache: None,
+            last_selected: None,
             view_links: HashMap::new(),
             detail_tabs: HashMap::new(),
             job_log_urls: HashMap::new(),
@@ -1606,7 +1608,19 @@ impl GithubPlus {
         Ok(None)
     }
 
-    fn current_selected_url(&self) -> Option<String> {
+    fn resolve_item_url(&self, arg: Option<&str>) -> Option<String> {
+        if let Some(key) = arg {
+            for links in self.view_links.values() {
+                if let Some(url) = links.get(key) {
+                    return Some(url.clone());
+                }
+            }
+        }
+        if let Some((ref view, ref key)) = self.last_selected
+            && let Some(url) = self.view_links.get(view).and_then(|m| m.get(key))
+        {
+            return Some(url.clone());
+        }
         if let Some(num) = self.selected_issue
             && let Some(url) = self
                 .view_links
@@ -1648,6 +1662,18 @@ impl GithubPlus {
             return Some(url.clone());
         }
         None
+    }
+
+    fn resolve_u64_arg(arg: Option<&str>, prefix: &str, fallback: Option<u64>) -> Option<u64> {
+        arg.and_then(|s| s.strip_prefix(prefix).unwrap_or(s).parse::<u64>().ok())
+            .or(fallback)
+    }
+
+    fn resolve_notif_arg(&self, arg: Option<&str>) -> Option<String> {
+        arg.and_then(|s| s.strip_prefix("notif:").or(Some(s)))
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| self.selected_notif.clone())
     }
 }
 
@@ -1702,23 +1728,21 @@ impl Plugin for GithubPlus {
             }
             "open-item-in-browser" => {
                 let url = self
-                    .current_selected_url()
+                    .resolve_item_url(arg)
                     .ok_or_else(|| Error::NotFound("Select an item first.".into()))?;
                 host::open_url(&url)?;
                 Ok(None)
             }
             "copy-item-link" => {
                 let url = self
-                    .current_selected_url()
+                    .resolve_item_url(arg)
                     .ok_or_else(|| Error::NotFound("Select an item first.".into()))?;
                 host::copy_to_clipboard(&url)?;
                 Ok(Some(format!("Copied {url}")))
             }
             "open-issue-detail" => {
                 let (_, server, _) = resolve_work(ctx)?;
-                let num = arg
-                    .and_then(|s| s.strip_prefix("issue:").unwrap_or(s).parse::<u64>().ok())
-                    .or(self.selected_issue)
+                let num = Self::resolve_u64_arg(arg, "issue:", self.selected_issue)
                     .ok_or_else(|| Error::NotFound("Select an issue first.".into()))?;
                 self.open_issue_tab(server, num)?;
                 Ok(None)
@@ -1753,8 +1777,7 @@ impl Plugin for GithubPlus {
             "search-issues" => self.cmd_search_issues(ctx),
             "close-reopen-issue" => {
                 let (_, server, _) = resolve_work(ctx)?;
-                let num = self
-                    .selected_issue
+                let num = Self::resolve_u64_arg(arg, "issue:", self.selected_issue)
                     .ok_or_else(|| Error::NotFound("Select an issue first.".into()))?;
                 let current = api::get_issue(&server, num).map_err(Error::from)?;
                 let next_state = if current.state == "open" { "closed" } else { "open" };
@@ -1764,8 +1787,7 @@ impl Plugin for GithubPlus {
             }
             "create-branch-from-issue" => {
                 let (_, server, _) = resolve_work(ctx)?;
-                let num = self
-                    .selected_issue
+                let num = Self::resolve_u64_arg(arg, "issue:", self.selected_issue)
                     .ok_or_else(|| Error::NotFound("Select an issue first.".into()))?;
                 let title = self
                     .issues_cache
@@ -1777,14 +1799,13 @@ impl Plugin for GithubPlus {
                 self.cmd_create_branch_from_issue(ctx, num, &title)
             }
             "insert-issue-in-commit" => {
-                let num = arg.and_then(|s| s.parse::<u64>().ok()).or(self.selected_issue);
+                let num = Self::resolve_u64_arg(arg, "issue:", self.selected_issue);
                 self.cmd_insert_issue_in_commit(ctx, num)
             }
             "mark-notification-read" => {
                 let server = resolve_notif_server(ctx);
                 let tid = self
-                    .selected_notif
-                    .clone()
+                    .resolve_notif_arg(arg)
                     .ok_or_else(|| Error::NotFound("Select a notification first.".into()))?;
                 api::mark_notification_read(&server, &tid).map_err(Error::from)?;
                 host::refresh_view(NOTIFS_VIEW);
@@ -1794,8 +1815,7 @@ impl Plugin for GithubPlus {
             "mark-notification-done" => {
                 let server = resolve_notif_server(ctx);
                 let tid = self
-                    .selected_notif
-                    .clone()
+                    .resolve_notif_arg(arg)
                     .ok_or_else(|| Error::NotFound("Select a notification first.".into()))?;
                 api::mark_notification_done(&server, &tid).map_err(Error::from)?;
                 host::refresh_view(NOTIFS_VIEW);
@@ -1805,8 +1825,7 @@ impl Plugin for GithubPlus {
             "unsubscribe-notification" => {
                 let server = resolve_notif_server(ctx);
                 let tid = self
-                    .selected_notif
-                    .clone()
+                    .resolve_notif_arg(arg)
                     .ok_or_else(|| Error::NotFound("Select a notification first.".into()))?;
                 api::unsubscribe_notification(&server, &tid).map_err(Error::from)?;
                 let _ = api::mark_notification_read(&server, &tid);
@@ -1876,9 +1895,7 @@ impl Plugin for GithubPlus {
             }
             "open-release-detail" => {
                 let (_, server, _) = resolve_work(ctx)?;
-                let rid = arg
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .or(self.selected_release)
+                let rid = Self::resolve_u64_arg(arg, "release:", self.selected_release)
                     .ok_or_else(|| Error::NotFound("Select a release first.".into()))?;
                 let label = self
                     .releases_cache
@@ -1892,8 +1909,7 @@ impl Plugin for GithubPlus {
             "create-release" => self.cmd_create_release(ctx),
             "publish-release" => {
                 let (_, server, _) = resolve_work(ctx)?;
-                let rid = self
-                    .selected_release
+                let rid = Self::resolve_u64_arg(arg, "release:", self.selected_release)
                     .ok_or_else(|| Error::NotFound("Select a draft release first.".into()))?;
                 let updated = api::update_release(&server, rid, json!({ "draft": false })).map_err(Error::from)?;
                 host::refresh_view(RELEASES_VIEW);
@@ -1901,8 +1917,7 @@ impl Plugin for GithubPlus {
             }
             "delete-release" => {
                 let (_, server, _) = resolve_work(ctx)?;
-                let rid = self
-                    .selected_release
+                let rid = Self::resolve_u64_arg(arg, "release:", self.selected_release)
                     .ok_or_else(|| Error::NotFound("Select a release first.".into()))?;
                 if !host::confirm("Delete Release", "Permanently delete this GitHub Release?")? {
                     return Err(Error::Cancelled);
@@ -1912,14 +1927,14 @@ impl Plugin for GithubPlus {
                 Ok(Some("Deleted release.".into()))
             }
             "dispatch-workflow" => {
-                let hint = self.selected_workflow.map(|id| id.to_string());
+                let hint = Self::resolve_u64_arg(arg, "wf:", self.selected_workflow)
+                    .map(|id| id.to_string());
                 self.cmd_dispatch_workflow(ctx, hint.as_deref())
             }
             "dispatch-workflow-file" => self.cmd_dispatch_workflow(ctx, arg),
             "cancel-workflow-run" => {
                 let (_, server, _) = resolve_work(ctx)?;
-                let run_id = self
-                    .selected_run
+                let run_id = Self::resolve_u64_arg(arg, "run:", self.selected_run)
                     .ok_or_else(|| Error::NotFound("Select a workflow run first.".into()))?;
                 api::cancel_workflow_run(&server, run_id).map_err(Error::from)?;
                 self.workflow_runs_cache.clear();
@@ -1928,8 +1943,7 @@ impl Plugin for GithubPlus {
             }
             "rerun-failed-jobs" => {
                 let (_, server, _) = resolve_work(ctx)?;
-                let run_id = self
-                    .selected_run
+                let run_id = Self::resolve_u64_arg(arg, "run:", self.selected_run)
                     .ok_or_else(|| Error::NotFound("Select a workflow run first.".into()))?;
                 api::rerun_failed_jobs(&server, run_id).map_err(Error::from)?;
                 self.workflow_runs_cache.clear();
@@ -1938,8 +1952,7 @@ impl Plugin for GithubPlus {
             }
             "toggle-workflow-enabled" => {
                 let (_, server, _) = resolve_work(ctx)?;
-                let wf_id = self
-                    .selected_workflow
+                let wf_id = Self::resolve_u64_arg(arg, "wf:", self.selected_workflow)
                     .ok_or_else(|| Error::NotFound("Select a workflow first.".into()))?;
                 let currently_active = self
                     .workflows_cache
@@ -1960,8 +1973,7 @@ impl Plugin for GithubPlus {
             "manage-actions-variables" => self.cmd_manage_actions_variables(ctx),
             "delete-actions-cache" => {
                 let (_, server, _) = resolve_work(ctx)?;
-                let cid = self
-                    .selected_cache
+                let cid = Self::resolve_u64_arg(arg, "cache:", self.selected_cache)
                     .ok_or_else(|| Error::NotFound("Select an Actions cache entry first.".into()))?;
                 if !host::confirm("Delete Actions Cache", &format!("Delete cache #{cid}?"))? {
                     return Err(Error::Cancelled);
@@ -2211,9 +2223,11 @@ impl GithubPlus {
                 _ => {}
             },
             ViewEvent::Select(key) => {
+                self.last_selected = Some((ISSUES_VIEW.into(), key.clone()));
                 self.selected_issue = key.strip_prefix("issue:").and_then(|s| s.parse::<u64>().ok());
             }
             ViewEvent::Activate(key) => {
+                self.last_selected = Some((ISSUES_VIEW.into(), key.clone()));
                 if let Some(num) = key.strip_prefix("issue:").and_then(|s| s.parse::<u64>().ok()) {
                     self.selected_issue = Some(num);
                     let (_, server, _) = resolve_work(ctx)?;
@@ -2308,9 +2322,11 @@ impl GithubPlus {
                 _ => {}
             },
             ViewEvent::Select(key) => {
+                self.last_selected = Some((NOTIFS_VIEW.into(), key.clone()));
                 self.selected_notif = key.strip_prefix("notif:").map(str::to_owned);
             }
             ViewEvent::Activate(key) => {
+                self.last_selected = Some((NOTIFS_VIEW.into(), key.clone()));
                 let Some(tid) = key.strip_prefix("notif:") else {
                     return Ok(());
                 };
@@ -2329,6 +2345,12 @@ impl GithubPlus {
                 {
                     let target_server = server.with_repo(owner.to_owned(), repo.to_owned());
                     self.open_issue_tab(target_server, num)?;
+                } else if notif.subject_type == "Discussion"
+                    && let Some(num) = notif.subject_number
+                    && let Some((owner, repo)) = notif.repo_full_name.split_once('/')
+                {
+                    let target_server = server.with_repo(owner.to_owned(), repo.to_owned());
+                    self.open_discussion_tab(target_server, num)?;
                 } else {
                     host::open_url(&notif.html_url)?;
                 }
@@ -2428,6 +2450,7 @@ impl GithubPlus {
                 _ => {}
             },
             ViewEvent::Select(key) => {
+                self.last_selected = Some((RELEASES_VIEW.into(), key.clone()));
                 self.selected_release = key.strip_prefix("release:").and_then(|s| s.parse::<u64>().ok());
             }
             ViewEvent::Expand(key) => {
@@ -2789,6 +2812,7 @@ impl GithubPlus {
                 _ => {}
             },
             ViewEvent::Select(key) => {
+                self.last_selected = Some((WORKFLOWS_VIEW.into(), key.clone()));
                 self.selected_workflow = key.strip_prefix("wf:").and_then(|s| s.parse::<u64>().ok());
                 self.selected_run = key.strip_prefix("run:").and_then(|s| s.parse::<u64>().ok());
                 self.selected_cache = key.strip_prefix("cache:").and_then(|s| s.parse::<u64>().ok());
@@ -2933,8 +2957,12 @@ impl GithubPlus {
                 if let Some(DetailTarget::Issue { server, number }) = self.detail_tabs.get(key).cloned()
                     && let Some(content) = msg.get("content").and_then(Value::as_str)
                 {
-                    let _ = api::add_issue_reaction(&server, number, content);
-                    self.push_detail_payload(key);
+                    match api::add_issue_reaction(&server, number, content) {
+                        Ok(_) => self.push_detail_payload(key),
+                        Err(e) => {
+                            let _ = host::post_tab_message(DETAIL_TAB, key, &json!({ "op": "error", "message": e }).to_string());
+                        }
+                    }
                 }
             }
             "react-comment" => {
@@ -2944,8 +2972,12 @@ impl GithubPlus {
                         msg.get("content").and_then(Value::as_str),
                     )
                 {
-                    let _ = api::add_comment_reaction(&server, cid, content);
-                    self.push_detail_payload(key);
+                    match api::add_comment_reaction(&server, cid, content) {
+                        Ok(_) => self.push_detail_payload(key),
+                        Err(e) => {
+                            let _ = host::post_tab_message(DETAIL_TAB, key, &json!({ "op": "error", "message": e }).to_string());
+                        }
+                    }
                 }
             }
             "set-state" => {
@@ -2981,13 +3013,17 @@ impl GithubPlus {
             "edit-issue" => {
                 if let Some(DetailTarget::Issue { server, number }) = self.detail_tabs.get(key).cloned()
                     && let Ok(issue) = api::get_issue(&server, number)
+                    && let Ok(Some(title)) = host::input(tr("Issue title", "议题标题"), Some(&issue.title))
+                    && let Ok(Some(body)) = host::input_multiline(tr("Issue description", "议题描述"), Some(&issue.body))
                 {
-                    if let Ok(Some(title)) = host::input(tr("Issue title", "议题标题"), Some(&issue.title))
-                        && let Ok(Some(body)) = host::input_multiline(tr("Issue description", "议题描述"), Some(&issue.body))
-                    {
-                        let _ = api::update_issue(&server, number, json!({ "title": title.trim(), "body": body }));
-                        self.push_detail_payload(key);
-                        host::refresh_view(ISSUES_VIEW);
+                    match api::update_issue(&server, number, json!({ "title": title.trim(), "body": body })) {
+                        Ok(_) => {
+                            self.push_detail_payload(key);
+                            host::refresh_view(ISSUES_VIEW);
+                        }
+                        Err(e) => {
+                            let _ = host::post_tab_message(DETAIL_TAB, key, &json!({ "op": "error", "message": e }).to_string());
+                        }
                     }
                 }
             }
@@ -3000,9 +3036,15 @@ impl GithubPlus {
                         .map(|l| PickItem::new(&l.name, &l.name).description(&l.description))
                         .collect();
                     if let Ok(Some(chosen)) = host::pick_many(tr("Select Labels", "选择标签"), &items) {
-                        let _ = api::update_issue(&server, number, json!({ "labels": chosen }));
-                        self.push_detail_payload(key);
-                        host::refresh_view(ISSUES_VIEW);
+                        match api::update_issue(&server, number, json!({ "labels": chosen })) {
+                            Ok(_) => {
+                                self.push_detail_payload(key);
+                                host::refresh_view(ISSUES_VIEW);
+                            }
+                            Err(e) => {
+                                let _ = host::post_tab_message(DETAIL_TAB, key, &json!({ "op": "error", "message": e }).to_string());
+                            }
+                        }
                     }
                 }
             }
@@ -3018,9 +3060,15 @@ impl GithubPlus {
                         })
                         .collect();
                     if let Ok(Some(chosen)) = host::pick_many(tr("Select Assignees", "选择指派人"), &items) {
-                        let _ = api::update_issue(&server, number, json!({ "assignees": chosen }));
-                        self.push_detail_payload(key);
-                        host::refresh_view(ISSUES_VIEW);
+                        match api::update_issue(&server, number, json!({ "assignees": chosen })) {
+                            Ok(_) => {
+                                self.push_detail_payload(key);
+                                host::refresh_view(ISSUES_VIEW);
+                            }
+                            Err(e) => {
+                                let _ = host::post_tab_message(DETAIL_TAB, key, &json!({ "op": "error", "message": e }).to_string());
+                            }
+                        }
                     }
                 }
             }
@@ -3976,5 +4024,41 @@ mod tests {
             .call("list_discussions", r#"{"limit":10}"#, &host.invocation())
             .unwrap();
         assert!(disc_json.contains("Plugin API roadmap"));
+    }
+
+    #[test]
+    fn context_menu_arg_and_last_selected_target_exact_view_item() {
+        let mut plugin = GithubPlus::default();
+        plugin.view_links.insert(
+            ISSUES_VIEW.into(),
+            HashMap::from([("issue:1".into(), "https://github.com/a/b/issues/1".into())]),
+        );
+        plugin.view_links.insert(
+            RELEASES_VIEW.into(),
+            HashMap::from([("release:9".into(), "https://github.com/a/b/releases/tag/v1".into())]),
+        );
+        plugin.selected_issue = Some(1);
+        plugin.selected_release = Some(9);
+        plugin.last_selected = Some((RELEASES_VIEW.into(), "release:9".into()));
+
+        // Without arg, uses the most recently selected item (release:9), not stale issue:1.
+        assert_eq!(
+            plugin.resolve_item_url(None).as_deref(),
+            Some("https://github.com/a/b/releases/tag/v1")
+        );
+        // Explicit right-click arg always wins even if another item is selected.
+        assert_eq!(
+            plugin.resolve_item_url(Some("issue:1")).as_deref(),
+            Some("https://github.com/a/b/issues/1")
+        );
+        assert_eq!(GithubPlus::resolve_u64_arg(Some("release:9"), "release:", Some(1)), Some(9));
+        assert_eq!(GithubPlus::resolve_u64_arg(Some("wf:301"), "wf:", None), Some(301));
+    }
+
+    #[test]
+    fn own_ci_workflow_passes_linter_cleanly() {
+        let ci_yaml = include_str!("../.github/workflows/ci.yml");
+        let diags = workflow_intel::lint_workflow(ci_yaml);
+        assert!(diags.is_empty(), "expected 0 lint diagnostics on own ci.yml, got: {diags:?}");
     }
 }
