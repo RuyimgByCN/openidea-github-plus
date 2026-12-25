@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>New GitHub Issue</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: var(--openidea-bg, #ffffff);
+        --bg-panel: var(--openidea-bg-panel, #f6f8fa);
+        --bg-input: var(--openidea-bg-input, #ffffff);
+        --bg-hover: var(--openidea-bg-hover, #eaeef2);
+        --fg: var(--openidea-fg, #1f2328);
+        --fg-strong: var(--openidea-fg-strong, #111418);
+        --fg-muted: var(--openidea-fg-muted, #656d76);
+        --border: var(--openidea-border, #d0d7de);
+        --accent: var(--openidea-accent, #2f6feb);
+        --danger: var(--openidea-danger, #cf222e);
+        --font: var(--openidea-font-ui, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif);
+        --mono: var(--openidea-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+        --size: var(--openidea-font-size, 13px);
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        font: var(--size) / 1.5 var(--font);
+        padding: 18px 22px 48px;
+        overflow: auto;
+      }
+      .wrap { max-width: 820px; margin: 0 auto; }
+      h1 { margin: 0 0 4px; font-size: 18px; color: var(--fg-strong); }
+      .sub { color: var(--fg-muted); font-size: 12px; margin-bottom: 16px; }
+      .field { margin-bottom: 14px; }
+      label { display: block; font-size: 12px; font-weight: 600; color: var(--fg-strong); margin-bottom: 5px; }
+      input[type="text"], textarea, select {
+        width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px;
+        background: var(--bg-input); color: var(--fg); font: inherit;
+      }
+      textarea { min-height: 180px; resize: vertical; font-family: var(--mono); font-size: 12.5px; }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .chip-btn {
+        padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border);
+        background: var(--bg-panel); color: var(--fg); font-size: 12px; cursor: pointer;
+      }
+      .chip-btn.selected {
+        background: var(--accent); border-color: var(--accent); color: #ffffff;
+      }
+      .row { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 18px; }
+      button.action {
+        padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border);
+        background: var(--bg-panel); color: var(--fg); font: inherit; font-size: 13px; cursor: pointer;
+      }
+      button.action.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+      button.action:disabled { opacity: 0.55; cursor: default; }
+      .error { color: var(--danger); padding: 9px 12px; border: 1px solid var(--danger); border-radius: 6px; margin-bottom: 12px; }
+      .loading { color: var(--fg-muted); padding: 28px 0; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap" id="app"><div class="loading">Loading…</div></div>
+    <script>
+      (() => {
+        const app = document.getElementById("app");
+        const state = {
+          loading: true,
+          submitting: false,
+          error: null,
+          repo: "",
+          templates: [],
+          labels: [],
+          assignees: [],
+          milestones: [],
+          title: "",
+          body: "",
+          selectedLabels: new Set(),
+          selectedAssignees: new Set(),
+          milestone: "",
+          ui: {},
+        };
+
+        const post = (msg) => {
+          if (window.openidea && typeof window.openidea.postMessage === "function") {
+            window.openidea.postMessage(JSON.stringify(msg));
+          }
+        };
+
+        const t = (k, d) => state.ui[k] || d;
+
+        const el = (tag, cls, text) => {
+          const n = document.createElement(tag);
+          if (cls) n.className = cls;
+          if (text !== undefined && text !== null) n.textContent = String(text);
+          return n;
+        };
+
+        const render = () => {
+          const root = el("div");
+          if (state.error) root.append(el("div", "error", state.error));
+          if (state.loading) {
+            root.append(el("div", "loading", t("loading", "Loading repository metadata…")));
+            app.replaceChildren(root);
+            return;
+          }
+
+          root.append(el("h1", "", t("heading", "New GitHub Issue")));
+          root.append(el("div", "sub", state.repo));
+
+          if (state.templates.length > 0) {
+            const f = el("div", "field");
+            f.append(el("label", "", t("template", "Issue Template (.github/ISSUE_TEMPLATE)")));
+            const sel = document.createElement("select");
+            const noneOpt = document.createElement("option");
+            noneOpt.value = "";
+            noneOpt.textContent = t("noTemplate", "— None —");
+            sel.append(noneOpt);
+            state.templates.forEach((tpl, idx) => {
+              const opt = document.createElement("option");
+              opt.value = String(idx);
+              opt.textContent = tpl.name;
+              sel.append(opt);
+            });
+            sel.addEventListener("change", () => {
+              if (sel.value !== "") {
+                const tpl = state.templates[Number(sel.value)];
+                if (tpl) {
+                  state.body = tpl.content;
+                  render();
+                }
+              }
+            });
+            f.append(sel);
+            root.append(f);
+          }
+
+          const titleField = el("div", "field");
+          titleField.append(el("label", "", t("title", "Title")));
+          const titleInput = document.createElement("input");
+          titleInput.type = "text";
+          titleInput.value = state.title;
+          titleInput.placeholder = t("titlePlaceholder", "Concise summary of the bug or feature request");
+          titleInput.addEventListener("input", () => { state.title = titleInput.value; });
+          titleField.append(titleInput);
+          root.append(titleField);
+
+          const bodyField = el("div", "field");
+          bodyField.append(el("label", "", t("description", "Description (Markdown)")));
+          const bodyTa = document.createElement("textarea");
+          bodyTa.value = state.body;
+          bodyTa.placeholder = t("bodyPlaceholder", "Describe reproduction steps, expected behavior, or context…");
+          bodyTa.addEventListener("input", () => { state.body = bodyTa.value; });
+          bodyField.append(bodyTa);
+          root.append(bodyField);
+
+          if (state.labels.length > 0) {
+            const lf = el("div", "field");
+            lf.append(el("label", "", t("labels", "Labels")));
+            const box = el("div", "chips");
+            for (const lbl of state.labels) {
+              const active = state.selectedLabels.has(lbl.name);
+              const b = el("button", active ? "chip-btn selected" : "chip-btn", lbl.name);
+              b.type = "button";
+              b.addEventListener("click", () => {
+                if (state.selectedLabels.has(lbl.name)) state.selectedLabels.delete(lbl.name);
+                else state.selectedLabels.add(lbl.name);
+                render();
+              });
+              box.append(b);
+            }
+            lf.append(box);
+            root.append(lf);
+          }
+
+          if (state.assignees.length > 0) {
+            const af = el("div", "field");
+            af.append(el("label", "", t("assignees", "Assignees")));
+            const box = el("div", "chips");
+            for (const user of state.assignees) {
+              const active = state.selectedAssignees.has(user);
+              const b = el("button", active ? "chip-btn selected" : "chip-btn", `@${user}`);
+              b.type = "button";
+              b.addEventListener("click", () => {
+                if (state.selectedAssignees.has(user)) state.selectedAssignees.delete(user);
+                else state.selectedAssignees.add(user);
+                render();
+              });
+              box.append(b);
+            }
+            af.append(box);
+            root.append(af);
+          }
+
+          if (state.milestones.length > 0) {
+            const mf = el("div", "field");
+            mf.append(el("label", "", t("milestone", "Milestone")));
+            const sel = document.createElement("select");
+            const noneOpt = document.createElement("option");
+            noneOpt.value = "";
+            noneOpt.textContent = t("noMilestone", "— None —");
+            sel.append(noneOpt);
+            for (const ms of state.milestones) {
+              const opt = document.createElement("option");
+              opt.value = String(ms.number);
+              opt.textContent = ms.title;
+              if (state.milestone === String(ms.number)) opt.selected = true;
+              sel.append(opt);
+            }
+            sel.addEventListener("change", () => { state.milestone = sel.value; });
+            mf.append(sel);
+            root.append(mf);
+          }
+
+          const row = el("div", "row");
+          const submit = el("button", "action primary", state.submitting ? t("creating", "Creating…") : t("create", "Create Issue"));
+          submit.type = "button";
+          submit.disabled = state.submitting;
+          submit.addEventListener("click", () => {
+            if (!state.title.trim()) {
+              state.error = t("titleRequired", "Issue title is required.");
+              render();
+              return;
+            }
+            state.submitting = true;
+            state.error = null;
+            render();
+            post({
+              op: "submit",
+              title: state.title.trim(),
+              body: state.body,
+              labels: Array.from(state.selectedLabels),
+              assignees: Array.from(state.selectedAssignees),
+              milestone: state.milestone ? Number(state.milestone) : null,
+            });
+          });
+          row.append(submit);
+          root.append(row);
+          app.replaceChildren(root);
+        };
+
+        const onMessage = (raw) => {
+          let msg;
+          try { msg = JSON.parse(raw); } catch { return; }
+          if (!msg || typeof msg !== "object") return;
+          if (msg.ui) state.ui = msg.ui;
+          if (msg.op === "init") {
+            state.loading = false;
+            state.error = null;
+            state.repo = msg.repo || "";
+            state.templates = msg.templates || [];
+            state.labels = msg.labels || [];
+            state.assignees = msg.assignees || [];
+            state.milestones = msg.milestones || [];
+            render();
+          } else if (msg.op === "created") {
+            state.submitting = false;
+            state.title = "";
+            state.body = "";
+            state.selectedLabels.clear();
+            state.selectedAssignees.clear();
+            state.milestone = "";
+            render();
+          } else if (msg.op === "error") {
+            state.loading = false;
+            state.submitting = false;
+            state.error = msg.message || "Error";
+            render();
+          }
+        };
+
+        if (window.openidea && typeof window.openidea.onMessage === "function") {
+          window.openidea.onMessage(onMessage);
+          render();
+          post({ op: "load" });
+        } else {
+          app.replaceChildren(el("div", "error", "Open inside OpenIDEA."));
+        }
+      })();
+    </script>
+  </body>
+</html>

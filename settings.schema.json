@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "enterpriseHost": {
+      "type": "string",
+      "title": "GitHub Enterprise Server URL",
+      "description": "Optional GitHub Enterprise Server URL, such as https://github.example.com. Leave empty for github.com.",
+      "default": ""
+    },
+    "autoLintWorkflows": {
+      "type": "boolean",
+      "title": "Auto-lint .github/workflows/*.yml on open and save",
+      "description": "Runs static structural and security diagnostics (including script-injection checks and outdated action warnings) whenever a workflow YAML file is opened or saved.",
+      "default": true
+    },
+    "notificationPollMinutes": {
+      "type": "integer",
+      "title": "Notifications background poll interval (minutes)",
+      "description": "How often to refresh unread GitHub notifications badge in the background. Set 0 to disable automatic polling.",
+      "default": 5,
+      "minimum": 0,
+      "maximum": 120
+    },
+    "notificationsCurrentRepoOnly": {
+      "type": "boolean",
+      "title": "Filter notifications to current repository by default",
+      "description": "When enabled, the Notifications view starts filtered to the currently open GitHub repository.",
+      "default": false
+    }
+  }
+}

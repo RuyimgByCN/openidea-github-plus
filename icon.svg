@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F6F8FA"/>
+      <stop offset="100%" stop-color="#E6EDF3"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2F81F7"/>
+      <stop offset="100%" stop-color="#1F6FEB"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="#24292F" stroke-opacity="0.16"/>
+  <!-- Issue / git hub ring -->
+  <circle cx="29" cy="33" r="15" fill="none" stroke="#24292F" stroke-width="3.6"/>
+  <circle cx="29" cy="33" r="4.2" fill="#24292F"/>
+  <path d="M29 18v-5M29 48v5M14 33H9" stroke="#24292F" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Plus badge -->
+  <circle cx="46" cy="20" r="11" fill="url(#badge)"/>
+  <path d="M46 14.5v11M40.5 20h11" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

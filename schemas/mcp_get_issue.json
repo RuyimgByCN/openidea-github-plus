@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "required": ["number"],
+  "properties": {
+    "number": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "GitHub issue number."
+    }
+  }
+}

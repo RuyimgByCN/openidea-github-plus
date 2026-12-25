@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "Optional search keywords or GitHub search qualifiers."
+    },
+    "state": {
+      "type": "string",
+      "enum": ["open", "closed", "all"],
+      "description": "Issue state filter (default: open)."
+    },
+    "label": {
+      "type": "string",
+      "description": "Optional label name to filter issues."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "description": "Maximum number of issues to return (default: 20)."
+    }
+  }
+}

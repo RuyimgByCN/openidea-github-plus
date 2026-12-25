@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "number": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Pull request number. When omitted, automatically resolves the open PR for the current Git branch."
+    }
+  }
+}

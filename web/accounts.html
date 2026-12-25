@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GitHub Plus — Accounts &amp; Servers</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: var(--openidea-bg, #ffffff);
+        --bg-panel: var(--openidea-bg-panel, #f6f8fa);
+        --bg-card: var(--openidea-bg-input, #ffffff);
+        --bg-hover: var(--openidea-bg-hover, #eaeef2);
+        --fg: var(--openidea-fg, #1f2328);
+        --fg-strong: var(--openidea-fg-strong, #111418);
+        --fg-muted: var(--openidea-fg-muted, #656d76);
+        --border: var(--openidea-border, #d0d7de);
+        --accent: var(--openidea-accent, #2f6feb);
+        --danger: var(--openidea-danger, #cf222e);
+        --ok: #1a7f37;
+        --ok-bg: rgba(26, 127, 55, 0.11);
+        --warn: #9a6700;
+        --warn-bg: rgba(154, 103, 0, 0.12);
+        --font: var(--openidea-font-ui, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+        --mono: var(--openidea-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+        --size: var(--openidea-font-size, 13px);
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        font: var(--size) / 1.5 var(--font);
+        padding: 20px 24px 48px;
+        overflow: auto;
+      }
+      .shell { max-width: 960px; margin: 0 auto; }
+      .topbar {
+        display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+        padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--border);
+      }
+      h1 { margin: 0; font-size: 17px; color: var(--fg-strong); }
+      .sub { color: var(--fg-muted); font-size: 12px; margin-top: 2px; }
+      .toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
+      button {
+        padding: 5px 11px; border: 1px solid var(--border); border-radius: 6px;
+        background: var(--bg-panel); color: var(--fg); font: inherit; font-size: 12px; cursor: pointer;
+      }
+      button:hover { background: var(--bg-hover); }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+      button.danger { color: var(--danger); border-color: var(--danger); }
+      button.sm { padding: 3px 8px; font-size: 11px; }
+      .banner {
+        padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border);
+        background: var(--bg-panel); margin-bottom: 16px;
+        display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      }
+      .banner.ok { border-color: var(--ok); background: var(--ok-bg); }
+      .banner.err { border-color: var(--danger); color: var(--danger); }
+      .mono { font-family: var(--mono); }
+      .card {
+        background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+        margin-bottom: 16px; overflow: hidden;
+      }
+      .card-head {
+        padding: 10px 14px; background: var(--bg-panel); border-bottom: 1px solid var(--border);
+        display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 12px; color: var(--fg-strong);
+      }
+      .row {
+        display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+        padding: 11px 14px; border-bottom: 1px solid var(--border);
+      }
+      .row:last-child { border-bottom: 0; }
+      .pill {
+        display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px;
+        font-size: 11px; font-weight: 600;
+      }
+      .pill.ok { color: var(--ok); background: var(--ok-bg); }
+      .pill.warn { color: var(--warn); background: var(--warn-bg); }
+      .form { padding: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .form .full { grid-column: 1 / -1; }
+      label { display: block; font-size: 12px; font-weight: 600; color: var(--fg-strong); margin-bottom: 4px; }
+      input {
+        width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px;
+        background: var(--bg); color: var(--fg); font: inherit;
+      }
+      .empty { padding: 16px 14px; color: var(--fg-muted); font-style: italic; }
+      .actions { display: flex; gap: 6px; align-items: center; }
+    </style>
+  </head>
+  <body>
+    <div class="shell" id="app"><div class="empty">Loading…</div></div>
+    <script>
+      (() => {
+        const app = document.getElementById("app");
+        const state = {
+          loading: true,
+          notice: null,
+          error: null,
+          projectRepo: null,
+          projectAuth: false,
+          defaultTokenSet: false,
+          accounts: [],
+          origin: "https://github.com",
+          label: "",
+          token: "",
+          ui: {},
+        };
+
+        const post = (msg) => {
+          if (window.openidea && typeof window.openidea.postMessage === "function") {
+            window.openidea.postMessage(JSON.stringify(msg));
+          }
+        };
+
+        const t = (k, d) => state.ui[k] || d;
+        const el = (tag, cls, text) => {
+          const n = document.createElement(tag);
+          if (cls) n.className = cls;
+          if (text !== undefined && text !== null) n.textContent = String(text);
+          return n;
+        };
+        const btn = (label, cls, fn) => {
+          const b = el("button", cls, label);
+          b.type = "button";
+          b.addEventListener("click", fn);
+          return b;
+        };
+
+        const render = () => {
+          const root = el("div");
+          const top = el("div", "topbar");
+          const titleBox = el("div");
+          titleBox.append(el("h1", "", t("heading", "GitHub Plus — Accounts & Servers")));
+          titleBox.append(el("div", "sub", t("subtitle", "Manage GitHub.com and GitHub Enterprise Server credentials stored securely in your OS keychain.")));
+          const tb = el("div", "toolbar");
+          tb.append(btn(t("refresh", "Refresh"), "", () => post({ op: "load" })));
+          tb.append(btn(t("importGh", "Import from gh CLI"), "", () => post({ op: "import-gh", origin: state.origin })));
+          tb.append(btn(t("createPat", "Create PAT on GitHub"), "", () => post({ op: "create-token" })));
+          top.append(titleBox, tb);
+          root.append(top);
+
+          if (state.error) root.append(el("div", "banner err", state.error));
+          if (state.notice) root.append(el("div", "banner ok", state.notice));
+
+          if (state.projectRepo) {
+            const pBanner = el("div", "banner");
+            const left = el("div");
+            left.append(el("strong", "", t("activeRepo", "Active project repository: ")));
+            left.append(el("span", "mono", state.projectRepo));
+            const right = el("div", "actions");
+            right.append(el("span", state.projectAuth ? "pill ok" : "pill warn", state.projectAuth ? t("authenticated", "Authenticated") : t("readOnly", "Read-only (no token)")));
+            right.append(btn(t("test", "Test Connection"), "sm", () => post({ op: "test" })));
+            pBanner.append(left, right);
+            root.append(pBanner);
+          }
+
+          // Configured accounts list
+          const listCard = el("div", "card");
+          listCard.append(el("div", "card-head", `${t("configured", "Configured Instances")} (${state.accounts.length})`));
+          if (state.accounts.length === 0 && !state.defaultTokenSet) {
+            listCard.append(el("div", "empty", t("empty", "No accounts configured yet. Add a PAT below or click Import from gh CLI.")));
+          } else {
+            if (state.defaultTokenSet) {
+              const r = el("div", "row");
+              const info = el("div");
+              info.append(el("strong", "", "github.com (Settings default token)"));
+              info.append(el("div", "sub mono", "https://github.com · {{secret:token}}"));
+              const acts = el("div", "actions");
+              acts.append(el("span", "pill ok", t("keychainBound", "Keychain Bound")));
+              acts.append(btn(t("test", "Test"), "sm", () => post({ op: "test-origin", origin: "https://github.com" })));
+              r.append(info, acts);
+              listCard.append(r);
+            }
+            for (const acct of state.accounts) {
+              const r = el("div", "row");
+              const info = el("div");
+              info.append(el("strong", "", acct.label || acct.host));
+              info.append(el("div", "sub mono", `${acct.web} · accounts/${acct.id}`));
+              const acts = el("div", "actions");
+              acts.append(el("span", acct.has_token ? "pill ok" : "pill warn", acct.has_token ? t("keychainBound", "Keychain Bound") : t("missingToken", "Token Missing")));
+              acts.append(btn(t("test", "Test"), "sm", () => post({ op: "test-origin", origin: acct.web })));
+              acts.append(btn(t("remove", "Remove"), "sm danger", () => post({ op: "remove", id: acct.id })));
+              r.append(info, acts);
+              listCard.append(r);
+            }
+          }
+          root.append(listCard);
+
+          // Add / Update form
+          const formCard = el("div", "card");
+          formCard.append(el("div", "card-head", t("addHeading", "Add or Update Account (Personal Access Token)")));
+          const form = el("div", "form");
+
+          const fOrigin = el("div");
+          fOrigin.append(el("label", "", t("origin", "GitHub Origin URL")));
+          const inOrigin = document.createElement("input");
+          inOrigin.value = state.origin;
+          inOrigin.placeholder = "https://github.com or https://ghe.example.com";
+          inOrigin.addEventListener("input", () => { state.origin = inOrigin.value; });
+          fOrigin.append(inOrigin);
+
+          const fLabel = el("div");
+          fLabel.append(el("label", "", t("label", "Display Label (optional)")));
+          const inLabel = document.createElement("input");
+          inLabel.value = state.label;
+          inLabel.placeholder = "Personal / Enterprise";
+          inLabel.addEventListener("input", () => { state.label = inLabel.value; });
+          fLabel.append(inLabel);
+
+          const fToken = el("div", "full");
+          fToken.append(el("label", "", t("token", "Personal Access Token (stored in OS keychain; never persisted in plain text)")));
+          const inToken = document.createElement("input");
+          inToken.type = "password";
+          inToken.value = state.token;
+          inToken.placeholder = "ghp_... or github_pat_...";
+          inToken.addEventListener("input", () => { state.token = inToken.value; });
+          fToken.append(inToken);
+
+          const fActions = el("div", "full actions");
+          fActions.append(btn(t("save", "Save to Keychain"), "primary", () => {
+            if (!state.token.trim()) {
+              state.error = t("tokenRequired", "Please enter a Personal Access Token.");
+              render();
+              return;
+            }
+            state.error = null;
+            state.notice = null;
+            post({ op: "save", origin: state.origin.trim(), label: state.label.trim(), token: state.token.trim() });
+            state.token = "";
+            render();
+          }));
+          form.append(fOrigin, fLabel, fToken, fActions);
+          formCard.append(form);
+          root.append(formCard);
+
+          app.replaceChildren(root);
+        };
+
+        const onMessage = (raw) => {
+          let msg;
+          try { msg = JSON.parse(raw); } catch { return; }
+          if (!msg || typeof msg !== "object") return;
+          if (msg.ui) state.ui = msg.ui;
+          if (msg.op === "state") {
+            state.loading = false;
+            state.projectRepo = msg.projectRepo || null;
+            state.projectAuth = Boolean(msg.projectAuth);
+            state.defaultTokenSet = Boolean(msg.defaultTokenSet);
+            state.accounts = msg.accounts || [];
+            if (msg.notice) state.notice = msg.notice;
+            if (msg.error) state.error = msg.error;
+            render();
+          } else if (msg.op === "notice") {
+            state.error = null;
+            state.notice = msg.message;
+            render();
+          } else if (msg.op === "error") {
+            state.notice = null;
+            state.error = msg.message;
+            render();
+          }
+        };
+
+        if (window.openidea && typeof window.openidea.onMessage === "function") {
+          window.openidea.onMessage(onMessage);
+          render();
+          post({ op: "load" });
+        } else {
+          app.replaceChildren(el("div", "banner err", "Open inside OpenIDEA."));
+        }
+      })();
+    </script>
+  </body>
+</html>

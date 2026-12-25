@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "required": ["body"],
+  "properties": {
+    "number": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Pull request number. Omit to target the open PR for the current Git branch."
+    },
+    "body": {
+      "type": "string",
+      "description": "Review comment text (Markdown supported)."
+    },
+    "path": {
+      "type": "string",
+      "description": "Optional repository-relative file path for an inline review comment."
+    },
+    "line": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional 1-based line number in the PR diff for an inline comment."
+    },
+    "side": {
+      "type": "string",
+      "enum": ["LEFT", "RIGHT"],
+      "description": "Diff side for inline comments (default: RIGHT)."
+    }
+  }
+}

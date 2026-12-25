@@ -1,0 +1,683 @@
+id = "ruyimg.github-plus"
+name = "GitHub Plus"
+version = "0.1.0"
+description = "Complements OpenIDEA's built-in GitHub integration with Issues workbench, Notifications inbox, Releases, Discussions, Security Alerts (Dependabot / Code Scanning / Secret Scanning), Actions Workflow Studio (workflow_dispatch, caches/variables/environments, YAML linter/completion/go-to-definition), CODEOWNERS & commit PR lookup, Accounts dashboard, and 9 AI Agent MCP tools."
+description-file = "DESCRIPTION.md"
+authors = ["RuyimgByCN"]
+homepage = "https://github.com/RuyimgByCN/openidea-github-plus"
+license = "Apache-2.0"
+categories = ["vcs", "ai", "tools"]
+icon = "icon.svg"
+icon-dark = "icon_dark.svg"
+engines.openidea = "^1.26"
+wasm = "dist/plugin.wasm"
+activation = [
+  "on-startup-finished",
+  "on-command:*",
+  "on-view:issues",
+  "on-view:notifications",
+  "on-view:releases",
+  "on-view:workflows",
+  "on-event:vcs-changed",
+  "on-event:settings-changed",
+  "on-event:content-tab-action",
+  "on-event:file-opened",
+  "on-event:file-saved",
+  "on-event:editor-focused",
+]
+
+[capabilities]
+required = ["vcs.read", "project.read", "editor.read", "net:api.github.com", "secrets", "storage"]
+optional = [
+  "net:*.githubusercontent.com",
+  "net:*.blob.core.windows.net",
+  "net:ask",
+  "net:setting:enterpriseHost",
+  "net.http:setting:enterpriseHost",
+  "process:gh",
+  "process:git",
+  "vcs.write",
+  "clipboard",
+  "events",
+]
+
+[capabilities.reasons]
+"vcs.read" = "Detects GitHub/GitHub Enterprise remotes, active branch, and pending commit drafts."
+"project.read" = "Reads `.github/workflows/*.yml` for static linting/dispatch inputs and `.github/ISSUE_TEMPLATE/*` for the New Issue form."
+"editor.read" = "Reads the active editor to decorate `#N` issue references and provide workflow YAML completions."
+"net:api.github.com" = "Calls GitHub REST API v3 for issues, notifications, releases, workflows, environments, caches, variables, and MCP tools."
+"net:*.githubusercontent.com" = "Follows GitHub Actions job log redirects served from actions.githubusercontent.com."
+"net:*.blob.core.windows.net" = "Follows GitHub Actions job log redirects served from Azure Blob Storage."
+"net:ask" = "Connects to additional GitHub Enterprise Server hosts added via Manage Accounts (asks once per host)."
+"net:setting:enterpriseHost" = "Connects to the GitHub Enterprise Server host configured in Settings."
+"net.http:setting:enterpriseHost" = "Connects to the configured GitHub Enterprise Server when its URL uses plain HTTP."
+"secrets" = "Stores GitHub personal access tokens in the OS keychain and injects them into Authorization headers. The plugin never reads tokens back."
+"storage" = "Persists non-secret account metadata, remote choices, and view filter preferences."
+"process:gh" = "Optional one-click token import via `gh auth token --hostname <host>` only when you run Import Token from gh CLI."
+"process:git" = "Runs `git checkout -b <branch>` with validated branch names when you click Create Branch from Issue."
+"vcs.write" = "Appends selected GitHub issue references (`Closes #N` / `Fixes #N` / `Refs #N`) to the pending commit message."
+"clipboard" = "Copies GitHub URLs for issues, notifications, releases, and workflow runs."
+"events" = "Lints `.github/workflows/*.yml` on open/save, updates `#N` editor decorations, updates the status bar, and polls unread notifications."
+
+[[contributes.secrets]]
+name = "token"
+label = "GitHub personal access token"
+description = "Token with repo, notifications, and workflow scopes (classic or fine-grained PAT). Bound strictly to github.com."
+
+[[contributes.secretGroups]]
+name = "accounts"
+label = "GitHub instance tokens"
+description = "Per-host GitHub.com and GitHub Enterprise Server tokens managed by GitHub Plus: Manage Accounts."
+
+[contributes.settings]
+title = "GitHub Plus"
+
+[[contributes.settings.pages]]
+id = "general"
+title = "GitHub Plus"
+schema = "settings.schema.json"
+
+[[contributes.settings.pages.actions]]
+title = "Accounts & Servers Dashboard"
+command = "open-accounts-dashboard"
+
+[[contributes.settings.pages.actions]]
+title = "Manage Accounts"
+command = "manage-accounts"
+
+[[contributes.settings.pages.actions]]
+title = "Import from gh CLI"
+command = "import-gh-token"
+
+[[contributes.settings.pages.actions]]
+title = "Test Connection"
+command = "test-connection"
+
+[[contributes.webTabs]]
+id = "detail"
+title = "GitHub Plus Detail"
+icon = "icon.svg"
+iconDark = "icon_dark.svg"
+web = "web/detail.html"
+
+[[contributes.webTabs]]
+id = "create-issue"
+title = "New GitHub Issue"
+icon = "icon.svg"
+iconDark = "icon_dark.svg"
+web = "web/create-issue.html"
+
+[[contributes.webTabs]]
+id = "accounts"
+title = "GitHub Plus Accounts"
+icon = "icon.svg"
+iconDark = "icon_dark.svg"
+web = "web/accounts.html"
+
+[[contributes.views]]
+id = "issues"
+title = "GitHub Issues"
+icon = "sidebar.svg"
+location = "left"
+group = "github-plus"
+
+[[contributes.views]]
+id = "notifications"
+title = "Notifications"
+location = "left"
+group = "github-plus"
+
+[[contributes.views]]
+id = "releases"
+title = "Releases"
+location = "left"
+group = "github-plus"
+
+[[contributes.views]]
+id = "workflows"
+title = "Workflows & Ops"
+location = "left"
+group = "github-plus"
+
+[[contributes.commitChecks]]
+id = "github-workflow-lint"
+title = "Lint .github/workflows/*.yml"
+
+[[contributes.searchCategories]]
+id = "github-plus"
+title = "GitHub Plus"
+
+[[contributes.providers]]
+kinds = ["hover-actions", "completion", "definition", "hover"]
+languages = ["yaml"]
+
+[[contributes.mcpTools]]
+name = "search_github_issues"
+description = "List or search GitHub issues in the current repository (excluding pull requests)."
+inputSchema = "schemas/mcp_search_issues.json"
+readOnly = true
+destructive = false
+
+[[contributes.mcpTools]]
+name = "get_github_issue"
+description = "Fetch full details and comments for a GitHub issue by number."
+inputSchema = "schemas/mcp_get_issue.json"
+readOnly = true
+destructive = false
+
+[[contributes.mcpTools]]
+name = "get_pr_review_context"
+description = "Fetch a GitHub pull request's metadata, changed files (patches), review comments, and check runs for code review."
+inputSchema = "schemas/mcp_pr_review_context.json"
+readOnly = true
+destructive = false
+
+[[contributes.mcpTools]]
+name = "add_pr_draft_review_comment"
+description = "Save an AI code-review comment as a PENDING (draft) pull request review on GitHub; not published until a human submits it."
+inputSchema = "schemas/mcp_add_pr_draft_comment.json"
+readOnly = false
+destructive = false
+
+[[contributes.mcpTools]]
+name = "get_failed_workflow_log"
+description = "Fetch the failing GitHub Actions run, failed job metadata, and log tail for the current branch or a specified run."
+inputSchema = "schemas/mcp_failed_workflow_log.json"
+readOnly = true
+destructive = false
+
+[[contributes.mcpTools]]
+name = "list_notifications"
+description = "List GitHub notifications (unread by default, optionally scoped to the current repository)."
+inputSchema = "schemas/mcp_list_notifications.json"
+readOnly = true
+destructive = false
+
+[[contributes.mcpTools]]
+name = "list_releases"
+description = "List recent GitHub releases, release notes, and binary assets in the current repository."
+inputSchema = "schemas/mcp_list_releases.json"
+readOnly = true
+destructive = false
+
+[[contributes.mcpTools]]
+name = "list_security_alerts"
+description = "List open Dependabot, Code Scanning, and Secret Scanning security alerts in the current repository."
+inputSchema = "schemas/mcp_list_security_alerts.json"
+readOnly = true
+destructive = false
+
+[[contributes.mcpTools]]
+name = "list_discussions"
+description = "List recent GitHub Discussions (Q&A, Ideas, Announcements) in the current repository."
+inputSchema = "schemas/mcp_list_discussions.json"
+readOnly = true
+destructive = false
+
+[[contributes.fileTemplates]]
+id = "github-ci"
+name = "GitHub Actions Workflow (.github/workflows/ci.yml)"
+fileName = "ci.yml"
+extension = "yml"
+path = "templates/github-ci.yml.txt"
+variables = [{ name = "workflowName", prompt = "Workflow name" }]
+
+[[contributes.fileTemplates]]
+id = "github-issue-bug"
+name = "GitHub Issue Template (Bug Report)"
+fileName = "bug_report.md"
+extension = "md"
+path = "templates/issue-bug-report.md.txt"
+
+[[contributes.fileTemplates]]
+id = "github-pr-template"
+name = "GitHub Pull Request Template"
+fileName = "pull_request_template.md"
+extension = "md"
+path = "templates/pull-request-template.md.txt"
+
+# ─── Commands ────────────────────────────────────────────────────────────────
+
+[[contributes.commands]]
+id = "show-issues"
+title = "GitHub Plus: Show Issues"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "show-notifications"
+title = "GitHub Plus: Show Notifications"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "show-releases"
+title = "GitHub Plus: Show Releases"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "show-workflows"
+title = "GitHub Plus: Show Workflows & Ops"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "open-external-url"
+title = "Open on GitHub"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "open-item-in-browser"
+title = "Open in Browser"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "copy-item-link"
+title = "Copy Link"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "open-issue-detail"
+title = "GitHub Plus: Open Issue Detail"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "open-issue-by-url"
+title = "GitHub Plus: Open Issue by URL"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "create-issue-form"
+title = "GitHub Plus: New Issue (Form)"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "create-issue-quick"
+title = "GitHub Plus: Create Issue (Quick)"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "filter-issues"
+title = "GitHub Plus: Filter Issues"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "search-issues"
+title = "GitHub Plus: Search Issues"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "close-reopen-issue"
+title = "GitHub Plus: Close / Reopen Issue"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "create-branch-from-issue"
+title = "GitHub Plus: Create Branch from Issue"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "insert-issue-in-commit"
+title = "GitHub Plus: Reference Issue in Commit Message"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "mark-notification-read"
+title = "GitHub Plus: Mark Notification as Read"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "mark-notification-done"
+title = "GitHub Plus: Mark Notification as Done"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "unsubscribe-notification"
+title = "GitHub Plus: Mute Notification Thread"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "mark-all-notifications-read"
+title = "GitHub Plus: Mark All Notifications as Read"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "toggle-notifications-filter"
+title = "GitHub Plus: Filter Notifications"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "open-release-detail"
+title = "GitHub Plus: Open Release Detail"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "create-release"
+title = "GitHub Plus: Create Release"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "publish-release"
+title = "GitHub Plus: Publish Draft Release"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "delete-release"
+title = "GitHub Plus: Delete Release"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "dispatch-workflow"
+title = "GitHub Plus: Trigger Workflow (Dispatch)"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "dispatch-workflow-file"
+title = "GitHub Plus: Dispatch Workflow File"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "cancel-workflow-run"
+title = "GitHub Plus: Cancel Workflow Run"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "rerun-failed-jobs"
+title = "GitHub Plus: Re-run Failed Jobs"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "toggle-workflow-enabled"
+title = "GitHub Plus: Enable / Disable Workflow"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "view-latest-job-log"
+title = "GitHub Plus: View Latest Actions Job Log"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "lint-workflows"
+title = "GitHub Plus: Lint .github/workflows/*.yml"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "manage-actions-variables"
+title = "GitHub Plus: Manage Actions Variables"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "delete-actions-cache"
+title = "GitHub Plus: Delete Actions Cache"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "manage-accounts"
+title = "GitHub Plus: Manage Accounts"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "open-accounts-dashboard"
+title = "GitHub Plus: Accounts & Servers Dashboard"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "show-discussions"
+title = "GitHub Plus: Show Discussions"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "open-discussion-detail"
+title = "GitHub Plus: Open Discussion Detail"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "show-security-alerts"
+title = "GitHub Plus: Show Security Alerts"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "show-protected-branches"
+title = "GitHub Plus: Show Branch Protection Rules"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "show-codeowners"
+title = "GitHub Plus: Show Code Owners for Current File"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "open-pr-for-line"
+title = "GitHub Plus: Open Pull Request for Current Line"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "show-commit-prs"
+title = "GitHub Plus: Show Associated Pull Requests for Commit"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "import-gh-token"
+title = "GitHub Plus: Import Token from gh CLI"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "create-token"
+title = "GitHub Plus: Create Personal Access Token"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "test-connection"
+title = "GitHub Plus: Test Connection"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "select-remote"
+title = "GitHub Plus: Select GitHub Remote"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "open-settings"
+title = "GitHub Plus: Open Settings"
+category = "GitHub Plus"
+
+[[contributes.commands]]
+id = "open-permissions"
+title = "GitHub Plus: Open Permissions"
+category = "GitHub Plus"
+
+# ─── Menus ───────────────────────────────────────────────────────────────────
+
+[[contributes.menus]]
+menu = "tools"
+command = "create-issue-form"
+
+[[contributes.menus]]
+menu = "tools"
+command = "dispatch-workflow"
+
+[[contributes.menus]]
+menu = "tools"
+command = "create-release"
+
+[[contributes.menus]]
+menu = "tools"
+command = "lint-workflows"
+
+[[contributes.menus]]
+menu = "tools"
+command = "manage-actions-variables"
+
+[[contributes.menus]]
+menu = "tools"
+command = "manage-accounts"
+
+[[contributes.menus]]
+menu = "tools"
+command = "open-accounts-dashboard"
+
+[[contributes.menus]]
+menu = "tools"
+command = "show-discussions"
+
+[[contributes.menus]]
+menu = "tools"
+command = "show-security-alerts"
+
+[[contributes.menus]]
+menu = "tools"
+command = "show-protected-branches"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "open-pr-for-line"
+submenu = "GitHub Plus"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "show-codeowners"
+submenu = "GitHub Plus"
+
+[[contributes.menus]]
+menu = "git.log.context"
+command = "show-commit-prs"
+submenu = "GitHub Plus"
+
+[[contributes.menus]]
+menu = "commit.message"
+command = "insert-issue-in-commit"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "issues"
+command = "open-issue-detail"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "issues"
+command = "create-branch-from-issue"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "issues"
+command = "insert-issue-in-commit"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "issues"
+command = "close-reopen-issue"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "issues"
+command = "open-item-in-browser"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "issues"
+command = "copy-item-link"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "notifications"
+command = "mark-notification-read"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "notifications"
+command = "mark-notification-done"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "notifications"
+command = "unsubscribe-notification"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "notifications"
+command = "open-item-in-browser"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "notifications"
+command = "copy-item-link"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "releases"
+command = "open-release-detail"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "releases"
+command = "publish-release"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "releases"
+command = "delete-release"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "releases"
+command = "open-item-in-browser"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "releases"
+command = "copy-item-link"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "workflows"
+command = "dispatch-workflow"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "workflows"
+command = "cancel-workflow-run"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "workflows"
+command = "rerun-failed-jobs"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "workflows"
+command = "toggle-workflow-enabled"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "workflows"
+command = "delete-actions-cache"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "workflows"
+command = "open-item-in-browser"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "workflows"
+command = "copy-item-link"
+
+# ─── Keymaps ─────────────────────────────────────────────────────────────────
+
+[[contributes.keymaps]]
+command = "show-issues"
+key = "Ctrl+Alt+Shift+I"
+mac = "Meta+Alt+Shift+I"
+
+[[contributes.keymaps]]
+command = "show-notifications"
+key = "Ctrl+Alt+Shift+N"
+mac = "Meta+Alt+Shift+N"
+
+# ─── Status Bar ──────────────────────────────────────────────────────────────
+
+[[contributes.statusBar]]
+id = "github-plus-status"
+text = "GH+"
+tooltip = "GitHub Plus quick actions & unread notifications"
+command = "show-issues"
+align = "right"
+priority = 19
+when = "plugin.ruyimg.github-plus.isGitHubRepo"

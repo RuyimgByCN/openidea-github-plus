@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "repo_only": {
+      "type": "boolean",
+      "description": "If true, only list notifications belonging to the currently open GitHub repository."
+    },
+    "all": {
+      "type": "boolean",
+      "description": "If true, include read notifications as well as unread ones (default: false)."
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "run_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional workflow run ID. Omit to pick the latest failed run on the current branch."
+    },
+    "job_name": {
+      "type": "string",
+      "description": "Optional job name (or substring) to fetch logs for. Omit to select the first failed job."
+    }
+  }
+}
