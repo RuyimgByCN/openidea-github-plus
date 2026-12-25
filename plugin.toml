@@ -1,6 +1,6 @@
 id = "ruyimg.github-plus"
 name = "GitHub Plus"
-version = "0.1.1"
+version = "0.1.2"
 description = "Complements OpenIDEA's built-in GitHub integration with Issues workbench, Notifications inbox, Releases, Discussions, Security Alerts (Dependabot / Code Scanning / Secret Scanning), Actions Workflow Studio (workflow_dispatch, caches/variables/environments, YAML linter/completion/go-to-definition), CODEOWNERS & commit PR lookup, Accounts dashboard, and 9 AI Agent MCP tools."
 description-file = "DESCRIPTION.md"
 authors = ["RuyimgByCN"]

@@ -117,6 +117,33 @@ pub fn workflow_file_name(path: &str) -> String {
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
 }
 
+/// Converts a 0-based UTF-16 column offset (OpenIDEA/LSP `Position.character`) into a valid
+/// UTF-8 byte offset within `line`, safely clamped to a char boundary (never panics).
+fn utf16_col_to_byte(line: &str, utf16_col: u32) -> usize {
+    let mut u16_pos = 0u32;
+    for (byte_idx, ch) in line.char_indices() {
+        let len16 = ch.len_utf16() as u32;
+        if u16_pos + len16 > utf16_col {
+            return byte_idx;
+        }
+        u16_pos += len16;
+    }
+    line.len()
+}
+
+/// Converts a UTF-8 byte offset (assumed on or clamped to a char boundary) into a 0-based UTF-16 column.
+fn byte_to_utf16_col(line: &str, byte_idx: usize) -> u32 {
+    let clamped = byte_idx.min(line.len());
+    let mut u16_pos = 0u32;
+    for (idx, ch) in line.char_indices() {
+        if idx >= clamped {
+            break;
+        }
+        u16_pos += ch.len_utf16() as u32;
+    }
+    u16_pos
+}
+
 fn leading_spaces(line: &str) -> usize {
     line.bytes().take_while(|&b| b == b' ').count()
 }
@@ -590,10 +617,12 @@ fn check_script_injection(raw: &str, line: u32, out: &mut Vec<Diagnostic>) {
         let expr = raw[start + 3..start + 3 + rel_end].trim();
         for bad in UNTRUSTED_EXPR_PREFIXES {
             if expr.contains(bad) {
+                let start_col = byte_to_utf16_col(raw, start);
+                let end_col = byte_to_utf16_col(raw, end);
                 out.push(make_diag(
                     line,
-                    start as u32,
-                    end as u32,
+                    start_col,
+                    end_col,
                     Severity::Warning,
                     "script-injection",
                     format!(
@@ -611,8 +640,9 @@ fn check_action_ref(action: &str, raw: &str, line: u32, out: &mut Vec<Diagnostic
     if action.is_empty() || action.starts_with("./") || action.starts_with("docker://") {
         return;
     }
-    let col = raw.find(action).unwrap_or(0) as u32;
-    let end = col + action.len() as u32;
+    let byte_col = raw.find(action).unwrap_or(0);
+    let col = byte_to_utf16_col(raw, byte_col);
+    let end = byte_to_utf16_col(raw, byte_col + action.len());
     for &(old, recommended) in OUTDATED_ACTIONS {
         if action.eq_ignore_ascii_case(old) {
             out.push(make_diag(
@@ -708,15 +738,21 @@ pub fn workflow_completions(doc: &Document, at: Position) -> Vec<CompletionItem>
     let Some(line) = doc.text.lines().nth(at.line as usize) else {
         return Vec::new();
     };
-    let col = (at.character as usize).min(line.len());
-    let prefix = &line[..col];
+    let col_byte = utf16_col_to_byte(line, at.character);
+    let prefix = &line[..col_byte];
 
     // 1. Inside `${{ ... }}` expression context.
     if let Some(open_idx) = prefix.rfind("${{")
         && !prefix[open_idx..].contains("}}")
     {
         let expr_prefix = prefix[open_idx + 3..].trim_start();
-        if expr_prefix.ends_with("github.") || expr_prefix.contains("github.") && !expr_prefix.ends_with(' ') {
+        let token = expr_prefix
+            .rsplit(|c: char| {
+                c.is_whitespace() || matches!(c, '(' | ')' | ',' | '!' | '&' | '|' | '=' | '<' | '>')
+            })
+            .next()
+            .unwrap_or("");
+        if token.starts_with("github.") {
             return [
                 ("ref", "Full git ref (e.g. refs/heads/main)"),
                 ("ref_name", "Short branch or tag name"),
@@ -735,7 +771,7 @@ pub fn workflow_completions(doc: &Document, at: Position) -> Vec<CompletionItem>
             .map(|(k, d)| comp(k, d, CompletionKind::Property, k, false))
             .collect();
         }
-        if expr_prefix.ends_with("inputs.") {
+        if token.starts_with("inputs.") {
             let wf = parse_workflow(&doc.text);
             if !wf.dispatch_inputs.is_empty() {
                 return wf
@@ -752,7 +788,7 @@ pub fn workflow_completions(doc: &Document, at: Position) -> Vec<CompletionItem>
                     .collect();
             }
         }
-        if expr_prefix.ends_with("needs.") {
+        if token.starts_with("needs.") {
             let wf = parse_workflow(&doc.text);
             return wf
                 .jobs
@@ -760,7 +796,7 @@ pub fn workflow_completions(doc: &Document, at: Position) -> Vec<CompletionItem>
                 .map(|j| comp(&j.id, "Upstream workflow job", CompletionKind::Reference, &j.id, false))
                 .collect();
         }
-        if expr_prefix.ends_with("runner.") {
+        if token.starts_with("runner.") {
             return [
                 ("os", "Operating system of the runner (Linux, Windows, macOS)"),
                 ("arch", "Architecture of the runner (X86, X64, ARM, ARM64)"),
@@ -962,20 +998,25 @@ pub fn workflow_hover(doc: &Document, at: Position) -> Option<Hover> {
         return None;
     }
     let line = doc.text.lines().nth(at.line as usize)?;
-    let (word, start, end) = word_at(line, at.character as usize)?;
+    let (word, start_u16, end_u16) = word_at_utf16(line, at.character)?;
     let md = hover_docs_map().get(word).copied()?;
     Some(Hover::new(md).range(Range::new(
-        Position::new(at.line, start as u32),
-        Position::new(at.line, end as u32),
+        Position::new(at.line, start_u16),
+        Position::new(at.line, end_u16),
     )))
 }
 
-fn word_at(line: &str, col: usize) -> Option<(&str, usize, usize)> {
+fn word_at_utf16(line: &str, utf16_col: u32) -> Option<(&str, u32, u32)> {
     let bytes = line.as_bytes();
     if bytes.is_empty() {
         return None;
     }
-    let idx = col.min(bytes.len().saturating_sub(1));
+    let raw_idx = utf16_col_to_byte(line, utf16_col);
+    let idx = if raw_idx >= bytes.len() {
+        bytes.len() - 1
+    } else {
+        raw_idx
+    };
     let is_word = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.');
     if !is_word(bytes[idx]) {
         return None;
@@ -988,7 +1029,11 @@ fn word_at(line: &str, col: usize) -> Option<(&str, usize, usize)> {
     while end < bytes.len() && is_word(bytes[end]) {
         end += 1;
     }
-    Some((&line[start..end], start, end))
+    Some((
+        &line[start..end],
+        byte_to_utf16_col(line, start),
+        byte_to_utf16_col(line, end),
+    ))
 }
 
 fn hover_docs_map() -> HashMap<&'static str, &'static str> {
@@ -1050,8 +1095,8 @@ pub fn find_issue_refs(text: &str, limit: usize) -> Vec<(u64, Range)> {
                         out.push((
                             num,
                             Range::new(
-                                Position::new(line_idx as u32, i as u32),
-                                Position::new(line_idx as u32, j as u32),
+                                Position::new(line_idx as u32, byte_to_utf16_col(line, i)),
+                                Position::new(line_idx as u32, byte_to_utf16_col(line, j)),
                             ),
                         ));
                         i = j;
@@ -1148,7 +1193,7 @@ pub fn workflow_definition(doc: &Document, at: Position, project: Option<&Projec
     }
 
     // 2. Job reference in `needs:` or `needs.<job_id>` expression -> jump to job line.
-    let Some((word, _, _)) = word_at(line, at.character as usize) else {
+    let Some((word, _, _)) = word_at_utf16(line, at.character) else {
         return Vec::new();
     };
     let candidate_job = if let Some(rest) = word.strip_prefix("needs.") {
@@ -1461,5 +1506,37 @@ jobs:
         assert_eq!(doc_owners, vec!["@docs-team"]);
         let (_, rs_owners) = match_codeowners_text(owners_txt, "src/lib.rs").unwrap();
         assert_eq!(rs_owners, vec!["@rust-team"]);
+    }
+
+    #[test]
+    fn handles_multibyte_utf8_and_utf16_positions_without_panicking() {
+        // Line with Chinese characters & 4-byte emoji (2 UTF-16 code units) before expression/ref.
+        let line = "  # 构建 🚀 ${{ github.event_name == 'push' && inputs. }}";
+        let utf16_after_inputs = byte_to_utf16_col(line, line.find("inputs.").unwrap() + "inputs.".len());
+        let doc = Document {
+            path: "/repo/.github/workflows/deploy.yml".into(),
+            language: "yaml".into(),
+            version: 1,
+            text: format!(
+                "{line}\non:\n  workflow_dispatch:\n    inputs:\n      target_env:\n        default: prod\n"
+            ),
+        };
+        let items = workflow_completions(&doc, Position::new(0, utf16_after_inputs));
+        assert!(
+            items.iter().any(|i| i.label == "target_env"),
+            "compound expression should complete `inputs.` instead of earlier `github.`: {items:?}"
+        );
+
+        // Hover on Chinese line never panics even when caret lands inside multi-byte text.
+        assert!(workflow_hover(&doc, Position::new(0, 5)).is_none());
+
+        // `#42` after Chinese text computes exact UTF-16 column (not UTF-8 byte offset).
+        let comment = "// 修复 #42";
+        let refs = find_issue_refs(comment, 10);
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].0, 42);
+        // `// 修复 ` = 6 UTF-16 code units (`/` `/` ` ` `修` `复` ` `).
+        assert_eq!(refs[0].1.start.character, 6);
+        assert_eq!(refs[0].1.end.character, 9);
     }
 }

@@ -157,7 +157,8 @@
 
           // Configured accounts list
           const listCard = el("div", "card");
-          listCard.append(el("div", "card-head", `${t("configured", "Configured Instances")} (${state.accounts.length})`));
+          const totalAccounts = state.accounts.length + (state.defaultTokenSet ? 1 : 0);
+          listCard.append(el("div", "card-head", `${t("configured", "Configured Instances")} (${totalAccounts})`));
           if (state.accounts.length === 0 && !state.defaultTokenSet) {
             listCard.append(el("div", "empty", t("empty", "No accounts configured yet. Add a PAT below or click Import from gh CLI.")));
           } else {
@@ -248,8 +249,8 @@
             state.projectAuth = Boolean(msg.projectAuth);
             state.defaultTokenSet = Boolean(msg.defaultTokenSet);
             state.accounts = msg.accounts || [];
-            if (msg.notice) state.notice = msg.notice;
-            if (msg.error) state.error = msg.error;
+            state.notice = msg.notice || null;
+            state.error = msg.error || null;
             render();
           } else if (msg.op === "notice") {
             state.error = null;

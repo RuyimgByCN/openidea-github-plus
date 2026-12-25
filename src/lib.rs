@@ -1584,9 +1584,9 @@ impl GithubPlus {
     fn open_commit_prs(&self, server: &ResolvedServer, sha: &str) -> Result<Option<String>, Error> {
         let prs = api::commit_pull_requests(server, sha).map_err(Error::from)?;
         if prs.is_empty() {
+            let short: String = sha.chars().take(8).collect();
             return Ok(Some(format!(
-                "No pull request associated with commit `{}`.",
-                &sha[..sha.len().min(8)]
+                "No pull request associated with commit `{short}`."
             )));
         }
         if prs.len() == 1 {
@@ -3133,7 +3133,17 @@ impl GithubPlus {
         match op {
             "load" => self.push_create_issue_init(key, ctx),
             "submit" => {
-                let (_, server, _) = resolve_work(ctx)?;
+                let (_, server, _) = match resolve_work(ctx) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let _ = host::post_tab_message(
+                            CREATE_ISSUE_TAB,
+                            key,
+                            &json!({ "op": "error", "message": e.to_string() }).to_string(),
+                        );
+                        return Ok(());
+                    }
+                };
                 let title = msg
                     .get("title")
                     .and_then(Value::as_str)

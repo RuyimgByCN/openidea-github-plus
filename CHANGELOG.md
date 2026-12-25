@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- **UTF-8 / UTF-16 editor safety**: Convert OpenIDEA UTF-16 `Position.character` columns safely to UTF-8 byte indices (and back) across workflow completion, hover, Go-to-Definition, diagnostics, and `#N` reference decorations, eliminating potential panics and column misalignment on lines with Chinese characters or emoji.
+- **Expression completion accuracy**: Scope `${{ ... }}` context completions (`github.`, `inputs.`, `needs.`, `runner.`) to the trailing token so compound expressions like `${{ github.event_name == 'push' && inputs. }}` suggest the right context.
+- **WebTab state reliability**: Reset the New Issue submit button and surface an error banner if repository resolution fails on submit; fix configured instance count and stale banner clearing in the Accounts & Servers dashboard.
+
 ## 0.1.1
 
 - **Security hardening**: Reject RFC 1123-invalid host labels starting/ending with `-` (preventing flag injection into `gh --hostname`), require strict canonical origin match (`https://github.com` only) for the default Settings token, and only map `https://github.com` to `https://api.github.com`.
